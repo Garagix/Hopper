@@ -195,8 +195,8 @@ function showKey({ token, url: address }) {
   return dialog({
     title: 'Webhook-Schlüssel', ok: 'Fertig', cancel: false,
     body: html`<p class="banner wait">Der Schlüssel ist nur jetzt zu sehen. Lege ihn sicher ab, zum Beispiel im Passwort-Tresor.</p><br>
-      <label>Adresse<input class="mono" readonly value="${address}"></label>
-      <label>Schlüssel<input class="mono" readonly value="${token}" name="token"></label>
+      <label>Adresse<input readonly value="${address}"></label>
+      <label>Schlüssel<input readonly value="${token}" name="token"></label>
       <label>Beispiel für PowerShell<textarea readonly>${example}</textarea></label>`,
     ready: (form) => form.elements.token.select(),
   });
