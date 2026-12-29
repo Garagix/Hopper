@@ -156,6 +156,7 @@ dialog .fields { margin-bottom: 0; }
 .with-icon > span { min-width: 0; }
 .with-icon > .icon, .with-icon > .step-icon { height: 1.45em; }
 .with-icon > .icon, .step-icon .icon { color: var(--mut); }
+.mark { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .step-icon { display: inline-flex; align-items: center; flex: none; }
 button > .icon { margin-right: 8px; }
 
@@ -236,7 +237,7 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .plan-now b { bottom: -24px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
 
 /* --- Job --- */
-.grid { --bars: 104px; --names: 220px; display: flex; padding-bottom: 26px; font-size: 14px; }
+.grid { --bars: 104px; --names: 220px; display: flex; padding-bottom: 38px; font-size: 14px; }
 .grid-names { flex: 0 0 var(--names); min-width: 0; }
 .grid-axis { position: relative; height: var(--bars); font-size: 12px; line-height: 14px; color: var(--mut); }
 .grid-axis b { position: absolute; left: 0; bottom: 6px; font-size: 14px; color: var(--ink); }
@@ -251,8 +252,12 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .grid-bar { display: flex; align-items: flex-end; justify-content: center; height: var(--bars); padding-top: 8px; background: linear-gradient(var(--line), var(--line)) 0 8px / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 calc(50% + 4px) / 100% 1px no-repeat; }
 .grid-bar i { width: 14px; min-height: 2px; border-radius: 3px 3px 0 0; }
 .grid-cell { display: grid; place-items: center; height: 30px; border-top: 1px solid var(--line); }
-.grid-start { position: absolute; left: 3px; top: 100%; padding-top: 5px; font-size: 12px; line-height: 16px; white-space: nowrap; }
-.cell { width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; color: #fff; font: 700 13px/1 Inter, "Segoe UI", sans-serif; }
+.grid-start { position: absolute; left: 0; top: 100%; padding-top: 7px; font-size: 12px; line-height: 15px; text-align: center; }
+.grid-start:empty { display: none; }
+.grid-start::before { content: ""; position: absolute; left: 3px; right: 3px; top: 3px; height: 2px; border-radius: 2px; background: var(--edge); }
+.grid-start small { position: absolute; left: 50%; top: 21px; transform: translateX(-50%); font-size: 12px; }
+.cell { width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; color: #fff; }
+.cell .mark { width: 10px; height: 10px; stroke-width: 2.2; }
 :root[data-theme="dark"] .cell { color: var(--bg); }
 .cell.fill-off { background: none; border: 1.5px solid var(--off); }
 .number { flex: none; width: 30px; height: 30px; border-radius: 30px; display: grid; place-items: center; background: var(--tint); color: var(--acc); font-weight: 700; }

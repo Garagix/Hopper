@@ -12,11 +12,20 @@ const PATHS = {
   cli: 'M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40Zm-91,94.25-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32a8,8,0,0,1,0,12.5ZM176,168H136a8,8,0,0,1,0-16h40a8,8,0,0,1,0,16Z', // terminal-window
 };
 
+// Diese Zeichnungen sitzen nicht mittig in ihrem Feld von 256 x 256. Der verschobene Ausschnitt gleicht das aus.
+const OFFSETS = { hop: '4 -4', webhook: '0 -12' };
+
 /** Schmuck neben einem Text, der dasselbe sagt. Vorleseprogramme überspringen es. */
-export const icon = (name) => PATHS[name] && html`<svg class="icon" viewBox="0 0 256 256" aria-hidden="true"><path d="${PATHS[name]}"></path></svg>`;
+export const icon = (name) => PATHS[name] && html`<svg class="icon" viewBox="${OFFSETS[name] ?? '0 0'} 256 256" aria-hidden="true"><path d="${PATHS[name]}"></path></svg>`;
 
 export const STEP_TYPES = { hop: 'Hop', http: 'API', sql: 'Datenbank' };
 /** Symbol und Name der Schrittart */
 export const stepType = (type) => html`<span class="with-icon">${icon(type)}${STEP_TYPES[type] ?? type}</span>`;
 /** Nur das Symbol, wenn für den Namen kein Platz ist */
 export const stepIcon = (type) => STEP_TYPES[type] && html`<span class="step-icon" role="img" aria-label="${STEP_TYPES[type]}" title="${STEP_TYPES[type]}">${icon(type)}</span>`;
+
+// Kleine Zeichen als Zeichnung statt als Buchstabe: Schrift sitzt je nach Rechner etwas höher oder tiefer.
+const mark = (d) => html`<svg class="mark" viewBox="0 0 12 12" aria-hidden="true"><path d="${d}"></path></svg>`;
+export const CROSS = mark('M2.5 2.5l7 7M9.5 2.5l-7 7');
+export const UP = mark('M6 10.5V1.5M2 5.5l4-4 4 4');
+export const DOWN = mark('M6 1.5v9M2 6.5l4 4 4-4');

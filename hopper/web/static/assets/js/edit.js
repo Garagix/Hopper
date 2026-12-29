@@ -1,7 +1,7 @@
 // Job anlegen und bearbeiten.
 import { $, $$, api, app, card, confirm, get, head, html, may, options, render, toast, toLines, fromLines, toList, url, when } from './core.js';
 import { MONTHS, planKind, REPEAT_FOR, WEEK_NUMBERS, WEEKDAYS } from './schedule.js';
-import { icon, stepType } from './icons.js';
+import { DOWN, icon, stepType, UP } from './icons.js';
 
 const PLAN_KINDS = [['none', 'Kein Zeitplan'], ['once', 'Einmalig'], ['daily', 'Täglich'], ['weekly', 'Wöchentlich'], ['monthly', 'Monatlich'], ['cron', 'Cron-Ausdruck']];
 const CRON_EXAMPLES = [['', 'Vorlage wählen'], ['0 6 * * 1-5', 'Mo bis Fr, 06:00'], ['0 2 * * *', 'täglich, 02:00'], ['0 * * * *', 'stündlich'],
@@ -227,8 +227,8 @@ function stepBox(s, i, total, context) {
   return html`<div class="step-box" data-step="${i}">
     <div class="step-head">
       <button type="button" data-do="toggleStep" data-name="${i}" aria-expanded="${s.open}"><span class="number">${i + 1}</span><span class="label" title="${summary(s)}">${summary(s)}</span><span class="type">${stepType(s.type)}</span></button>
-      <button type="button" class="small" data-do="moveStep" data-value="-1" data-name="${i}" aria-label="Schritt ${i + 1} nach oben"${i === 0 && html` disabled`}>↑</button>
-      <button type="button" class="small" data-do="moveStep" data-value="1" data-name="${i}" aria-label="Schritt ${i + 1} nach unten"${i === total - 1 && html` disabled`}>↓</button>
+      <button type="button" class="small" data-do="moveStep" data-value="-1" data-name="${i}" aria-label="Schritt ${i + 1} nach oben"${i === 0 && html` disabled`}>${UP}</button>
+      <button type="button" class="small" data-do="moveStep" data-value="1" data-name="${i}" aria-label="Schritt ${i + 1} nach unten"${i === total - 1 && html` disabled`}>${DOWN}</button>
       <button type="button" class="small" data-do="copyStep" data-name="${i}">Kopieren</button>
       <button type="button" class="small danger" data-do="removeStep" data-name="${i}"${total === 1 && html` disabled`}>Entfernen</button></div>
     ${s.open && html`<div class="step-body">${{ hop: hopFields, http: httpFields, sql: sqlFields }[s.type](s, context)}
