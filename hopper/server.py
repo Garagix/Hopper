@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from . import checks, drives, eventlog, runs
+from . import checks, drives, eventlog, https, runs
 from .clock import now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
@@ -216,5 +216,7 @@ class Server:
         if f"{local:%H:%M}" < CLEANUP_TIME or store.get_state("cleaned_up") == today:
             return
         store.set_state("cleaned_up", today)
+        if text := https.expiry_warning(self.settings):
+            store.add_event(now_ms(), "zertifikat", text=text)
         if removed := runs.delete_old(store, self.settings, now_ms()):
             store.add_event(now_ms(), "aufgeraeumt", text=f"{removed} alte Läufe gelöscht.")

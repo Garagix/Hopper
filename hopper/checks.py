@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import service
+from . import https, service
 from .hop import WINDOWS, HopConfig, HopError, account, folder_problem
 from .jobs import Job
 from .projects import used_projects
@@ -71,8 +71,7 @@ def system_check(
         add("Meldungen", "ok", ", ".join(channels))
     else:
         add("Meldungen", "warn", "Weder Teams noch E-Mail sind eingeschaltet. Ein Fehler in der Nacht fällt nicht auf.")
-    if settings["server"]["protocol"] != "https":
-        add("HTTPS", "warn", "Aus: Passwörter gehen unverschlüsselt durchs Netz.")
+    add("HTTPS", *https.check(settings))
     return items
 
 

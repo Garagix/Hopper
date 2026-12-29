@@ -4,15 +4,18 @@ import ctypes
 import os
 import secrets
 import shutil
+import ssl
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import psutil
 import pytest
 from conftest import Env
 
-from hopper import cli, eventlog, runs, service
+from hopper import cli, eventlog, https, runs, service
 from hopper.server import server_running
 
 WINDOWS_ADMIN = os.name == "nt" and ctypes.windll.shell32.IsUserAnAdmin()
@@ -36,6 +39,12 @@ def installed():
     env.job("mittel", "mittel.hwf")
     env.job("fehler", "fehler.hwf")
     try:
+        assert (
+            cli.main(
+                ["--root", str(env.root), "https", "selbst", "localhost", "--port", str(env.port), "--umleiten", "0"]
+            )
+            == 0
+        )
         assert cli.main(["--root", str(env.root), "dienst", "einrichten", "--name", name]) == 0
         yield env, name
         log = env.settings.data / "logs" / "hopper.log"
@@ -56,6 +65,14 @@ def powershell(command):
     return done.stdout
 
 
+def health(port, trust):
+    try:
+        with urllib.request.urlopen(f"https://localhost:{port}/api/health", context=trust, timeout=5) as answer:
+            return answer.status == 200
+    except ConnectionError, urllib.error.URLError:
+        return False
+
+
 def service_pid(name):
     return psutil.win_service_get(name).pid()
 
@@ -70,6 +87,9 @@ def test_service(installed):
     env, name = installed
     powershell(f"Start-Service {name}")
     until(lambda: server_running(env.settings.data), "Server läuft")
+    # Das Dienstkonto kann den verschlüsselten Schlüssel lesen
+    trust = ssl.create_default_context(cafile=https.Files.of(env.settings).certificate)
+    until(lambda: health(env.port, trust), "HTTPS antwortet")
     found = service.query(name)
     assert found["running"] and found["automatic"]
     assert found["account"] == f"NT SERVICE\\{name}"

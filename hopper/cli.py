@@ -15,9 +15,9 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from . import __version__, runs, service
+from . import __version__, https, runs, service
 from .clock import duration_text, now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
@@ -26,6 +26,9 @@ from .server import AlreadyRunning, Server, server_running
 from .settings import Settings
 from .store import FINAL, Store
 from .users import Users
+
+if TYPE_CHECKING:
+    from cryptography import x509
 
 EXIT_USAGE = 2
 EXIT_BLOCKED = 5
@@ -197,6 +200,48 @@ class Cli:
         print("Abbruch angefordert.")
         return 0
 
+    # --- HTTPS ---
+
+    def https_request(self) -> int:
+        path = https.create_request(self.settings, self.args.servername)
+        print(f"Antrag: {path}")
+        print("Bitte bei der Zertifizierungsstelle der IT einreichen, Vorlage „Webserver“.")
+        print("Danach: hopper https zertifikat <Datei von der IT>")
+        return 0
+
+    def https_import(self) -> int:
+        path = self.args.datei
+        password = getpass.getpass("Passwort der Datei: ") if https.is_pfx(path) else ""
+        return self._https_on(https.import_file(self.settings, path, password))
+
+    def https_self_signed(self) -> int:
+        self._https_on(https.self_signed(self.settings, self.args.servername))
+        print(f"Browser warnen, bis {https.Files.of(self.settings).certificate} auf den Arbeitsplätzen verteilt ist.")
+        return 0
+
+    def _https_on(self, certificate: x509.Certificate) -> int:
+        names = https.names_of(certificate)
+        server = self.settings["server"]
+        on = server["protocol"] == "https"
+        port = self.args.port or (int(server["port"]) if on else 8443)
+        redirect = self.args.umleiten
+        if redirect is None:
+            redirect = int(server["httpRedirectPort"] if on else server["port"])
+        url = https.switch_on(self.settings, self.args.adresse or names[0], port, redirect)
+        print(f"Zertifikat für {', '.join(names)}, gültig bis {certificate.not_valid_after_utc:%d.%m.%Y}.")
+        print(f"Adresse nach dem Neustart von Hopper: {url}")
+        return 0
+
+    def https_off(self) -> int:
+        port = int(self.settings["server"]["httpRedirectPort"]) or 8080
+        print(f"HTTPS ist aus. Adresse nach dem Neustart von Hopper: {https.switch_off(self.settings, port)}")
+        return 0
+
+    def https_status(self) -> int:
+        status, text = https.check(self.settings)
+        print(text)
+        return 0 if status == "ok" else 1
+
     # --- Windows-Dienst ---
 
     def service_install(self) -> int:
@@ -263,6 +308,24 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("stopp", help="Lauf abbrechen")
     p.add_argument("lauf", help="Lauf-ID oder Jobname (dann der letzte Lauf)")
     p.set_defaults(call=Cli.stop)
+
+    p = commands.add_parser("https", help="HTTPS einrichten, wirkt nach einem Neustart von Hopper")
+    actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
+    p = actions.add_parser("antrag", help="Zertifikat bei der IT beantragen, der Schlüssel bleibt hier")
+    p.add_argument("servername", nargs="+", help="Namen des Servers, z. B. hop01.firma.local hop01")
+    p.set_defaults(call=Cli.https_request)
+    imported = actions.add_parser("zertifikat", help="Zertifikat der IT einspielen und HTTPS einschalten")
+    imported.add_argument("datei", type=Path, help=".pfx mit Schlüssel, oder .cer/.p7b als Antwort auf den Antrag")
+    imported.set_defaults(call=Cli.https_import)
+    own = actions.add_parser("selbst", help="selbst ausgestelltes Zertifikat, nur für den Übergang")
+    own.add_argument("servername", nargs="+")
+    own.set_defaults(call=Cli.https_self_signed)
+    for p in (imported, own):
+        p.add_argument("--port", type=int, help="Standard: 8443")
+        p.add_argument("--umleiten", type=int, metavar="PORT", help="alte http-Adresse, 0 = keine Umleitung")
+        p.add_argument("--adresse", default="", help="Name für Links in Meldungen (Standard: erster im Zertifikat)")
+    actions.add_parser("aus", help="zurück zu http").set_defaults(call=Cli.https_off)
+    actions.add_parser("status", help="Namen und Ablauf des Zertifikats").set_defaults(call=Cli.https_status)
 
     p = commands.add_parser("dienst", help="Hopper als Windows-Dienst einrichten")
     actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")

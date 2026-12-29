@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Schritt 4 von 4 läuft. Fertig sind Kern, Weboberfläche, Meldungen, API- und DB-Schritte und der Windows-Dienst. Es fehlen noch HTTPS und die Hilfe für den Umzug.
+**Stand:** Schritt 4 von 4 läuft. Fertig sind Kern, Weboberfläche, Meldungen, API- und DB-Schritte, Windows-Dienst und HTTPS. Es fehlt noch die Hilfe für den Umzug.
 
 ![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
@@ -75,6 +75,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
 | `hopper dienst einrichten\|status\|entfernen` | Windows-Dienst, siehe unten |
+| `hopper https antrag\|zertifikat\|selbst\|status\|aus` | HTTPS, siehe unten |
 | `hopper benutzer <Name> --rolle leser\|bediener\|admin` | Benutzer anlegen oder Passwort neu setzen |
 
 Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 übersprungen oder verloren, 5 Server läuft nicht, 124 Zeitlimit.
@@ -129,6 +130,29 @@ Start-Service Hopper
 - **Log des Dienstes:** `data/logs/hopper.log`
 - **Aktualisieren:** `Stop-Service Hopper`, `git pull`, `pip install .`, `Start-Service Hopper`. Warte vorher, bis kein Lauf mehr aktiv ist: Ein Lauf nutzt die Dateien, die sich dabei ändern.
 
+### HTTPS
+
+Ohne HTTPS gehen Passwörter unverschlüsselt durchs Netz. Hopper bringt HTTPS selbst mit, ein IIS davor ist nicht nötig.
+
+```mermaid
+flowchart LR
+    A[hopper https antrag<br/>hop01.firma.local hop01] -->|antrag.csr| B[Zertifizierungsstelle<br/>der IT]
+    B -->|.cer oder .p7b| C[hopper https zertifikat<br/>Datei]
+    D[IT liefert .pfx] --> C
+    C --> E[Restart-Service Hopper]
+```
+
+- **Eigener Antrag (empfohlen):** Der private Schlüssel verlässt den Server nie. Die IT nimmt die Vorlage „Webserver“.
+- **Fertige `.pfx` der IT:** direkt mit `hopper https zertifikat <Datei>`, das Passwort wird abgefragt.
+- **Übergang:** `hopper https selbst <Servername>`. Browser warnen, bis `config/https/zertifikat.pem` auf den Arbeitsplätzen verteilt ist.
+
+Danach gilt Port 8443, und die alte http-Adresse leitet dorthin um (`--port`, `--umleiten`). `baseUrl` ändert sich mit, damit Links in Meldungen stimmen. Webhook-Aufrufer müssen die neue Adresse nutzen: Über http nimmt Hopper keine Daten mehr an.
+
+- **Firewall:** `New-NetFirewallRule -DisplayName Hopper -Direction Inbound -Protocol TCP -LocalPort 8443,8080 -Action Allow`
+- **Verlängern:** wie beim ersten Mal, dann den Dienst neu starten. Ab 21 Tagen vor Ablauf warnt Hopper täglich in der Ereignisanzeige.
+- **Schlüssel:** verschlüsselt in `config/https`, das Passwort dazu liegt mit DPAPI geschützt in `secrets.json`.
+- **Zurück zu http:** `hopper https aus`, dann neu starten.
+
 ### Ereignisanzeige
 
 Wichtige Ereignisse stehen zusätzlich im Windows-Protokoll „Anwendung“, damit die Überwachung der IT reagieren kann. Quelle ist `Hop-Orchestrator` wie im alten Tool, änderbar mit `eventLog.source`. Danach `hopper dienst einrichten` wiederholen.
@@ -144,6 +168,7 @@ Wichtige Ereignisse stehen zusätzlich im Windows-Protokoll „Anwendung“, dam
 | 3001 | Fehler | Fehler im Planer oder bei den Meldungen |
 | 3002 | Warnung | Netzlaufwerk nicht verbunden |
 | 3003 | Warnung | Selbstprüfung beim Start hat Fehler gefunden |
+| 3004 | Warnung | HTTPS-Zertifikat läuft in weniger als 21 Tagen ab |
 | 3005 | Fehler | Hopper ist nicht gestartet |
 
 ## Weboberfläche
@@ -216,6 +241,7 @@ Neu gegenüber dem alten Tool:
 - **Sitzungen:** Eine neue Rolle gilt erst nach der nächsten Anmeldung. Ein neues Passwort beendet die anderen Sitzungen.
 - **Projektordner nicht erreichbar:** Der Job startet und schlägt sichtbar fehl. Das alte Tool ließ ihn still aus.
 - **Ende der Sommerzeit:** Beide Tools starten einen Job um 02:30 Uhr nur einmal, in der ersten der beiden Stunden. Die Vorschau des alten Tools zeigte die zweite.
+- **HTTPS:** Das Zertifikat liegt in `config/https`, nicht im Windows-Speicher. `certificateSubject` und `certificateThumbprint` haben keine Wirkung.
 - **Datei-Auslöser:** entfällt. Ein Job mit `fileTrigger` bekommt eine Warnung.
 - **Verbindungen in alter Form** (fertiger Connection-String): bei Datenbanken bitte neu erfassen. Die Weboberfläche zeigt sie an.
 
@@ -244,5 +270,6 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tes
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
 | `service.py`, `service_main.py`, `eventlog.py` | Windows-Dienst, Ereignisanzeige |
+| `https.py` | Zertifikate, Umleitung von http |
 | `store.py` | SQLite |
 | `runs.py`, `logs.py`, `proc.py`, `drives.py`, `clock.py`, `settings.py`, `cli.py` | Helfer |

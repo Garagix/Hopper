@@ -135,8 +135,7 @@ async def login(request: Request) -> Response:
         await asyncio.sleep(0.5)  # bremst das Durchprobieren
         return RedirectResponse(LOGIN_FAILED, 302)
     response = RedirectResponse("/", 302)
-    secure = server_of(request).settings["server"]["protocol"] == "https"
-    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=secure)
+    response.set_cookie(COOKIE, token, httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return response
 
 
