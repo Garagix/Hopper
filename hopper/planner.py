@@ -16,6 +16,7 @@ from collections.abc import Callable
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from . import proc, runs
 from .clock import MINUTE, count_text, from_local, now_ms, to_local, zone
@@ -60,8 +61,11 @@ class Planner:
         self.settings = settings
         self.store = store
         self.launch = launch
-        self.tz = zone(settings["timeZone"])
         self._children: list[subprocess.Popen[bytes]] = []
+
+    @property
+    def tz(self) -> ZoneInfo:
+        return zone(self.settings["timeZone"])
 
     def tick(self, jobs: list[Job], now: int | None = None) -> None:
         now = now or now_ms()

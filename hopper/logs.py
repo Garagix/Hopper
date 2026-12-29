@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import threading
 from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from .clock import now_ms, to_local
@@ -59,6 +60,25 @@ def decode(data: bytes) -> str:
         except UnicodeDecodeError:
             lines.append(line.decode("cp1252", errors="replace"))
     return "".join(lines)
+
+
+def read_chunk(path: Path, offset: int = -1, limit: int = 2 * 1024 * 1024) -> dict[str, Any]:
+    """Ein Stück Log für die Weboberfläche, nur ganze Zeilen. offset < 0: das Ende der Datei.
+
+    Der zurückgegebene offset ist die Stelle, ab der die Seite beim nächsten Mal weiterliest.
+    """
+    if not path.exists():
+        return {"text": "", "offset": 0, "size": 0, "truncated": False}
+    with path.open("rb") as f:
+        size = f.seek(0, 2)
+        start = max(0, size - limit) if offset < 0 else (0 if offset > size else offset)
+        truncated = offset < 0 and start > 0
+        f.seek(start)
+        data = f.read(limit)
+    # Eine einzelne Zeile, die länger als limit ist, wird mitten im Text geteilt
+    end = data.rfind(b"\n") + 1 or (len(data) if len(data) == limit else 0)
+    begin = data.find(b"\n") + 1 if truncated else 0
+    return {"text": decode(data[begin:end]), "offset": start + end, "size": size, "truncated": truncated}
 
 
 def error_lines(path: Path, from_offset: int = 0, limit: int = 15) -> list[str]:

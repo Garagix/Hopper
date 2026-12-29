@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import os
 import re
 import subprocess
@@ -9,7 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from .settings import Settings, expand_env, read_json
+from .errors import UserError
+from .files import read_json
+from .settings import Settings, expand_env
 
 WINDOWS = os.name == "nt"
 LOG_LEVELS = ("Nothing", "Error", "Minimal", "Basic", "Detailed", "Debug", "Rowlevel")
@@ -21,7 +24,7 @@ UTF8_OPTIONS = (
 )
 
 
-class HopError(ValueError):
+class HopError(UserError):
     """Der Job ist falsch beschrieben (z. B. Projekt unbekannt)."""
 
 
@@ -36,10 +39,26 @@ def forbidden_text(text: str, what: str) -> str | None:
 
 
 @dataclass(frozen=True)
+class Project:
+    name: str
+    home: Path
+
+
+@dataclass(frozen=True)
+class Environment:
+    name: str
+    project: str  # leer = keinem zugeordnet
+    purpose: str
+
+
+@dataclass(frozen=True)
 class HopConfig:
-    # Schlüssel in Kleinbuchstaben: das alte Tool hat Groß- und Kleinschreibung nicht unterschieden
-    projects: dict[str, Path]  # Name -> Projektordner
-    environments: dict[str, str]  # Name -> Projekt ("" = keinem zugeordnet)
+    # Schlüssel ist der Name in Kleinbuchstaben: das alte Tool hat Groß- und Kleinschreibung nicht unterschieden
+    path: Path
+    projects: dict[str, Project]
+    environments: dict[str, Environment]
+    default_project: str = ""
+    default_environment: str = ""
 
     @classmethod
     def load(cls, settings: Settings) -> HopConfig:
@@ -54,19 +73,24 @@ class HopConfig:
         except (OSError, ValueError) as e:
             raise HopUnavailable(f"Hop-Konfiguration nicht lesbar: {path} ({e})") from e
         return cls(
+            path,
             {
-                p["projectName"].lower(): _expand_hop_path(p.get("projectHome") or "", settings)
+                p["projectName"].lower(): Project(
+                    p["projectName"], _expand_hop_path(p.get("projectHome") or "", settings)
+                )
                 for p in section.get("projectConfigurations") or []
                 if p and p.get("projectName")
             },
             {
-                e["name"].lower(): e.get("projectName") or ""
+                e["name"].lower(): Environment(e["name"], e.get("projectName") or "", e.get("purpose") or "")
                 for e in section.get("lifecycleEnvironments") or []
                 if e and e.get("name")
             },
+            section.get("defaultProject") or "",
+            section.get("defaultEnvironment") or "",
         )
 
-    def project_home(self, name: str) -> Path:
+    def project(self, name: str) -> Project:
         if not name:
             raise HopError("Projekt fehlt: Bitte im Job ein Hop-Projekt wählen.")
         if name.lower() not in self.projects:
@@ -74,12 +98,12 @@ class HopConfig:
         return self.projects[name.lower()]
 
     def check_environment(self, project: str, environment: str) -> None:
-        self.project_home(project)
+        self.project(project)
         if not environment:
             return
         if environment.lower() not in self.environments:
             raise HopError(f"Environment '{environment}' ist in Hop nicht angelegt.")
-        owner = self.environments[environment.lower()]
+        owner = self.environments[environment.lower()].project
         if owner and owner.lower() != project.lower():
             raise HopError(f"Environment '{environment}' gehört zu Projekt '{owner}', nicht zu '{project}'.")
 
@@ -96,16 +120,43 @@ class HopConfig:
             raise HopError(f"Hop-Datei '{relative}' liegt außerhalb des Projektordners.")
         if error := forbidden_text(relative, "Dateiname"):
             raise HopError(error)
-        home = self.project_home(project)
+        home = self.project(project).home
         full = home.joinpath(*parts)
         if not full.is_file():
-            try:
-                os.scandir(home).close()
-            except OSError as e:
-                reason = e.strerror or str(e)
-                raise HopUnavailable(f"Projektordner {home} ist nicht lesbar: {reason}") from e
+            if problem := folder_problem(home):
+                raise HopUnavailable(f"Projektordner {problem}")
             raise HopError(f"Hop-Datei '{relative}' gibt es im Projektordner {home} nicht.")
         return full
+
+
+def account() -> str:
+    """Konto, unter dem dieser Prozess läuft. Beim Dienst ist das nicht der angemeldete Benutzer."""
+    domain = os.environ.get("USERDOMAIN") if WINDOWS else ""
+    return f"{domain}\\{getpass.getuser()}" if domain else getpass.getuser()
+
+
+def folder_problem(path: Path) -> str:
+    """Warum ein Ordner nicht lesbar ist, leer = alles gut. Beginnt mit dem Pfad."""
+    if unknown := re.search(r"\$\{([^}]+)\}|%([^%]+)%", str(path)):
+        name = unknown[1] or unknown[2]
+        return (
+            f"{path}: Die Variable '{name}' ist für das Konto {account()} unbekannt. Bitte als Systemvariable setzen."
+        )
+    try:
+        os.scandir(path).close()
+        return ""
+    except PermissionError:
+        return f"{path}: kein Lesezugriff für das Konto {account()}."
+    except OSError as e:
+        drive = path.drive
+        if WINDOWS and re.fullmatch(r"[A-Za-z]:", drive) and not Path(f"{drive}\\").exists():
+            return (
+                f"{path}: Das Laufwerk {drive} gibt es für das Konto {account()} nicht. Netzlaufwerke gelten nur in"
+                " der eigenen Anmeldung. Bitte in config/settings.json unter driveMappings eintragen."
+            )
+        if isinstance(e, FileNotFoundError):
+            return f"{path} gibt es nicht."
+        return f"{path} ist nicht lesbar: {e.strerror or e}"
 
 
 def _expand_hop_path(path: str, settings: Settings) -> Path:
@@ -164,14 +215,21 @@ def hop_run_command(settings: Settings, job: dict[str, Any], step: dict[str, Any
         args.append(f"--runconfig={step['runConfig']}")
     args.append(f"--level={job['logLevel'] or 'Basic'}")
     args += [f"--parameters={k}={v}" for k, v in step_parameters(job, step, start).items()]
+    return hop_command(settings, "hop-run", args)
+
+
+def hop_command(settings: Settings, tool: str, args: list[str]) -> Command:
+    """Aufruf eines Hop-Werkzeugs (hop-run, hop-conf)."""
     for arg in args:
         if error := forbidden_text(arg, "Argument"):
             raise HopError(f"{error} ({arg})")
 
     hop = settings["hop"]
-    program = Path(hop["runCommand"] or settings.hop_home / ("hop-run.bat" if WINDOWS else "hop-run.sh"))
+    program = settings.hop_home / f"{tool}.{'bat' if WINDOWS else 'sh'}"
+    if tool == "hop-run" and hop["runCommand"]:
+        program = Path(hop["runCommand"])
     if not program.is_file():
-        raise HopError(f"hop-run nicht gefunden: {program} (Einstellung hop.home prüfen)")
+        raise HopError(f"{tool} nicht gefunden: {program} (Einstellung hop.home prüfen)")
     env = {
         "HOP_OPTIONS": f"{hop['javaOptions']} {UTF8_OPTIONS}".strip(),
         "HOP_WINDOWS_SHELL_ENCODING": "65001",

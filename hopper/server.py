@@ -1,4 +1,4 @@
-"""Hauptprozess: liest die Job-Dateien, taktet den Planer und räumt nachts auf."""
+"""Hauptprozess: liest die Job-Dateien, taktet den Planer, bedient die Weboberfläche und räumt nachts auf."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from typing import IO
 
 from . import drives, runs
 from .clock import now_ms, to_local, zone
-from .jobs import Job, JobFolder
+from .job_folder import JobFolder
+from .jobs import Job
 from .planner import Planner
-from .settings import Settings
+from .settings import Settings, settings_path
 from .store import Store
+from .web.server import WebServer
 
 TICK_SECONDS = 2
 READ_SECONDS = 10
@@ -68,6 +70,13 @@ class Server:
         self.settings = settings
         self.stopping = threading.Event()
         self.jobs: list[Job] | None = None  # None = noch nicht gelesen
+        self.drive_problems: list[str] = []
+        self.folder: JobFolder
+        self._settings_stamp = self._read_settings_stamp()
+
+    def open(self) -> None:
+        """Legt die Datenbank an oder bringt sie auf den neuen Stand."""
+        self.folder = JobFolder(self.settings, Store(self.settings.database))
 
     def run(self) -> None:
         data = self.settings.data
@@ -76,46 +85,78 @@ class Server:
                 f"Der Datenordner {data} liegt auf einem Netzlaufwerk. SQLite braucht eine lokale Platte."
             )
         with single_instance(data):
-            store = Store(data / "hopper.db")
+            self.open()
+            web = WebServer(self)  # belegt den Port: Ist er schon vergeben, endet der Start hier
+            store = Store(self.settings.database)
             store.add_event(now_ms(), "server-start")
-            reader = threading.Thread(target=self._read_jobs, name="jobs", daemon=True)
-            reader.start()
-            log.info("Hopper läuft. Ordner: %s", self.settings.root)
+            threading.Thread(target=self._watch_files, name="jobs", daemon=True).start()
+            web.start()
+            log.info("Hopper läuft auf %s. Ordner: %s", web.url, self.settings.root)
             try:
                 self._tick_until_stopped(store)
             finally:
+                web.stop()
                 store.add_event(now_ms(), "server-stopp")
                 store.close()
                 log.info("Hopper beendet. Laufende Hop-Läufe laufen weiter.")
 
-    def _read_jobs(self) -> None:
+    def refresh_jobs(self) -> None:
+        self.jobs = self.folder.read()
+
+    def use_settings(self, settings: Settings) -> None:
+        """Neue Einstellungen gelten ab dem nächsten Takt. Port und Ordner erst nach einem Neustart."""
+        self.settings = settings
+        self.folder.settings = settings
+        self._settings_stamp = self._read_settings_stamp()
+
+    def _read_settings_stamp(self) -> int:
+        try:
+            return settings_path(self.settings.root).stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def _reload_settings(self, store: Store) -> None:
+        """Von Hand geänderte settings.json übernehmen."""
+        stamp = self._read_settings_stamp()
+        if stamp == self._settings_stamp:
+            return
+        try:
+            self.use_settings(Settings.load(self.settings.root))
+            store.add_event(now_ms(), "einstellungen-geladen", target="settings.json")
+        except (OSError, ValueError) as e:
+            self._settings_stamp = stamp  # erst nach der nächsten Änderung wieder versuchen
+            store.add_event(now_ms(), "einstellungen-fehler", target="settings.json", text=f"Nicht lesbar: {e}")
+            log.warning("settings.json ist nicht lesbar, es gelten die bisherigen Einstellungen: %s", e)
+
+    def _watch_files(self) -> None:
         """Eigener Thread: Ein hängendes Netzlaufwerk darf den Planer nicht aufhalten."""
-        store = Store(self.settings.data / "hopper.db")
-        folder = JobFolder(self.settings, store)
-        drive_problems: list[str] = []
+        store = Store(self.settings.database)
         first = True
         while not self.stopping.is_set():
             try:
-                if first or folder.problem:
-                    problems = drives.connect(self.settings["driveMappings"])
-                    if problems != drive_problems:
-                        for text in problems:
-                            store.add_event(now_ms(), "laufwerk-fehler", text=text)
-                            log.warning(text)
-                        drive_problems = problems
-                before = folder.problem
-                jobs = folder.read()
-                folder.report(jobs)
-                if folder.problem and folder.problem != before:
-                    log.warning("%s Es gilt der zuletzt gelesene Stand.", folder.problem)
+                self._reload_settings(store)
+                before = self.folder.problem
+                if first or before:
+                    self._connect_drives(store)
+                self.refresh_jobs()
+                if self.folder.problem and self.folder.problem != before:
+                    log.warning("%s Es gilt der zuletzt gelesene Stand.", self.folder.problem)
                 if first:
+                    jobs = self.jobs or []
                     log.info("%d Jobs gelesen, davon %d fehlerhaft.", len(jobs), sum(bool(j.errors) for j in jobs))
-                self.jobs = jobs
                 first = False
             except Exception:
                 log.exception("Fehler beim Lesen der Jobs")
             self.stopping.wait(READ_SECONDS)
         store.close()
+
+    def _connect_drives(self, store: Store) -> None:
+        problems = drives.connect(self.settings["driveMappings"])
+        if problems != self.drive_problems:
+            for text in problems:
+                store.add_event(now_ms(), "laufwerk-fehler", text=text)
+                log.warning(text)
+            self.drive_problems = problems
 
     def _tick_until_stopped(self, store: Store) -> None:
         planner = Planner(self.settings, store)
@@ -123,6 +164,7 @@ class Server:
             started = time.monotonic()
             if self.jobs is not None:
                 try:
+                    planner.settings = self.settings
                     planner.tick(self.jobs)
                     self._clean_up_daily(store)
                 except Exception as e:

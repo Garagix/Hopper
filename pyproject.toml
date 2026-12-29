@@ -5,9 +5,13 @@ description = "Orchestrierung für Apache Hop: Zeitpläne, Folgejobs, Wiederholu
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "fastapi>=0.170.3",
     "psutil>=7.2",
+    # verschlüsselt gespeicherte Passwörter mit DPAPI
+    "pywin32>=312; sys_platform == 'win32'",
     # Windows bringt keine Zeitzonen-Daten mit
     "tzdata>=2026.1; sys_platform == 'win32'",
+    "uvicorn>=0.58.0",
 ]
 
 [project.scripts]
@@ -15,6 +19,7 @@ hopper = "hopper.cli:main"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",

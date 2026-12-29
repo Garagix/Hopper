@@ -172,8 +172,9 @@ class Worker:
         outcome = "success"
         for info in self.store.steps(self.id):
             idx, mode = info["idx"], info["on_error"]
-            # Ignorierte Fehler werden bei einer Wiederholung nicht noch einmal ausgeführt
-            if info["status"] == "success" or (mode == "ignore" and info["status"] == "failed"):
+            # Ignorierte Fehler werden bei einer Wiederholung nicht noch einmal ausgeführt.
+            # skipped: Der Lauf beginnt erst bei einem späteren Schritt
+            if info["status"] in ("success", "skipped") or (mode == "ignore" and info["status"] == "failed"):
                 continue
             result = self.run_step(idx, attempt)
             if result == "success":
@@ -196,7 +197,9 @@ class Worker:
     def wait_for_retry(self, attempt: int) -> str:
         """Pause vor der nächsten Wiederholung. Ergebnis: retry, cancel oder maxrun."""
         delay = self.job["retryDelayMinutes"]
-        text = f"Wiederholung {attempt + 1} von {self.run['max_attempts']} in {count_text(delay, 'Minute', 'Minuten')}."
+        text = (
+            f"Versuch {attempt + 1} von {self.run['max_attempts']} startet in {count_text(delay, 'Minute', 'Minuten')}."
+        )
         self.store.update_run(self.id, status="retrying", message=text)
         self.log.line(f"Versuch {attempt} fehlgeschlagen. {text}")
         until = now_ms() + delay * MINUTE
@@ -269,7 +272,7 @@ class Worker:
 
 def main(root: str, run_id: str) -> int:
     settings = Settings.load(root)
-    store = Store(settings.data / "hopper.db")
+    store = Store(settings.database)
     pid = os.getpid()
     # Genau ein Worker je Lauf: Nur wer den Status 'starting' wegnimmt, darf arbeiten
     claimed = store.update_run(

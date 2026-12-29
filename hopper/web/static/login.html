@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anmelden · Hopper</title>
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/app.css">
+</head>
+<body class="login">
+  <form method="post" action="/login">
+    <h1><img src="/assets/logo.svg" alt="" width="32" height="32"> Hopper</h1>
+    <p id="login-error" class="error" role="alert" hidden>Anmeldung fehlgeschlagen. Bitte Benutzername und Passwort prüfen.</p>
+    <label>Benutzername <input name="username" autocomplete="username" required autofocus></label>
+    <label>Passwort <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Anmelden</button>
+  </form>
+  <script src="/assets/login.js"></script>
+</body>
+</html>
