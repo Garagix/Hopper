@@ -1,9 +1,9 @@
 // Ein Job: letzte Läufe als Raster, Zeitplan und Verlauf der Änderungen.
-import { api, attempt, breakable, capital, card, clock, confirm, count, day, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
+import { $, api, attempt, breakable, capital, card, clock, confirm, count, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
 import { days, describe, localStamp } from './schedule.js';
 import { setEnabled, startJob } from './actions.js';
 import { runTable } from './runs.js';
-import { stepIcon, stepType } from './icons.js';
+import { stepType } from './icons.js';
 
 const ON_ERROR = { continue: 'bei Fehler weiter', ignore: 'Fehler wird ignoriert' };
 const TABS = [['runs', 'Läufe'], ['plan', 'Zeitplan'], ['history', 'Verlauf der Änderungen']];
@@ -48,6 +48,8 @@ export default async function job(view, name) {
   };
   await view.refresh(load);
   view.every(10_000, draw);
+  window.addEventListener('resize', draw); // andere Breite, andere Zahl von Läufen
+  view.closers.push(() => window.removeEventListener('resize', draw));
 }
 
 function page(d, tab) {
@@ -65,9 +67,9 @@ function page(d, tab) {
 }
 
 function runsTab(d) {
-  const recent = d.runs.filter((r) => r.startedAt).slice(0, 14).reverse();
+  const recent = d.runs.filter((r) => r.startedAt).slice(0, fitting()).reverse();
   return html`
-    ${card(recent.length ? `Letzte ${count(recent.length, 'Lauf', 'Läufe')}`.replace('Letzte 1 Lauf', 'Letzter Lauf') : 'Letzte Läufe', recent.length ? grid(d.job, recent) : html`<p class="mut">Der Job ist noch nicht gelaufen.</p>`, { right: html`
+    ${card(recent.length ? `Letzte ${count(recent.length, 'Lauf', 'Läufe')}`.replace('Letzte 1 Lauf', 'Letzter Lauf') : 'Letzte Läufe', recent.length ? grid(recent) : html`<p class="mut">Der Job ist noch nicht gelaufen.</p>`, { right: html`
       <div class="legend"><span><i class="fill-ok"></i>erfolgreich</span><span><i class="fill-bad"></i>fehlgeschlagen</span><span><i class="fill-run"></i>läuft</span><span><i class="outline"></i>übersprungen</span></div>` })}
     <div class="columns">
       ${card('Schritte', html`<ol class="rows">${d.job.steps.map(step)}</ol>`)}
@@ -75,28 +77,47 @@ function runsTab(d) {
     ${d.runs.length > 0 && card('Alle Läufe', html`${runTable(d.runs.slice(0, 10), false)}<p><a href="#/runs?job=${encodeURIComponent(d.job.name)}">Alle Läufe dieses Jobs</a></p>`)}`;
 }
 
-/** Wie Airflow: Zeilen sind Schritte, Spalten die letzten Läufe. So fällt auf, wenn immer derselbe Schritt klemmt. */
-function grid(job, runs) {
-  const longest = Math.max(...runs.map(elapsed), 1);
+/** So viele Läufe passen nebeneinander. Die neuesten sind so immer ohne Schieben zu sehen. */
+const fitting = () => {
+  const names = window.innerWidth <= 640 ? 130 : 220; // Breite der Schrittnamen und 20 px je Lauf, wie in app.css
+  return Math.min(Math.max(Math.floor(($('#page').clientWidth - 110 - names) / 20), 5), 30);
+};
+
+/** Wie das Raster in Airflow: Spalten sind Läufe, Zeilen sind Schritte. So fällt auf, wenn immer derselbe Schritt klemmt. */
+function grid(runs) {
+  const longest = Math.max(...runs.map(elapsed), 1000);
   const rows = Math.max(...runs.map((r) => r.steps.length));
   // Beschriftung vom neuesten Lauf: Die Schritte können sich seither geändert haben
   const labels = Array.from({ length: rows }, (_, i) => runs.findLast((r) => r.steps[i])?.steps[i].label);
-  const sameDay = (r, i) => i > 0 && isoDay(runs[i - 1].startedAt) === isoDay(r.startedAt);
-  return html`<div class="scroll"><div class="grid">
-    <div class="grid-row grid-bars"><span class="mut">Dauer</span>${runs.map((r) => html`<a href="${runHref(r.id)}" title="${when(r.startedAt)}, ${word(r.status)}">${duration(elapsed(r))}
-      <i class="fill-${kind(r.status)}" data-style="height:${Math.round((56 * elapsed(r)) / longest)}px"></i></a>`)}</div>
-    ${labels.map((label, i) => html`<div class="grid-row"><span class="with-icon" title="${label}">${stepIcon(typeOf(label, job.steps[i]))}<span>${i + 1}. ${label}</span></span>${runs.map((r) => {
-      const status = r.steps[i]?.status;
-      return html`<a href="${runHref(r.id)}" aria-label="${when(r.startedAt)}, Schritt ${i + 1}: ${status ? word(status) : 'gab es nicht'}">
-        ${status && html`<span class="cell fill-${kind(status)}">${kind(status) === 'bad' && '×'}</span>`}</a>`;
-    })}</div>`)}
-    <div class="grid-row"><span class="mut">Start</span>${runs.map((r, i) => html`<span>${sameDay(r, i) ? clock(r.startedAt) : day(r.startedAt, undefined)}</span>`)}</div></div></div>`;
+  const starts = startLabels(runs);
+  return html`<div class="grid">
+    <div class="grid-names"><div class="grid-axis" aria-hidden="true"><b>Dauer</b><span>${duration(longest)}</span><span>${duration(longest / 2)}</span><span>0</span></div>
+      ${labels.map((label) => html`<div class="grid-name" title="${label}">${label}</div>`)}</div>
+    ${runs.map((r, c) => {
+      const text = `${capital(when(r.startedAt))}, ${duration(elapsed(r))}, ${word(r.status)}`;
+      const failed = r.steps.findIndex((s) => kind(s.status) === 'bad');
+      return html`<a class="grid-run" href="${runHref(r.id)}" title="${text}" aria-label="${text}${failed >= 0 && `, Schritt ${failed + 1} fehlgeschlagen`}">
+        <span class="grid-bar"><i class="fill-${kind(r.status)}" data-style="height:${(100 * elapsed(r)) / longest}%"></i></span>
+        ${labels.map((label, i) => {
+          const status = r.steps[i]?.status;
+          return html`<span class="grid-cell" title="${text}\n${label}: ${status ? word(status) : 'gab es nicht'}">${status && html`<i class="cell fill-${kind(status)}">${kind(status) === 'bad' && '×'}</i>`}</span>`;
+        })}<span class="grid-start">${starts[c]}</span></a>`;
+    })}
+    <div class="grid-rest" aria-hidden="true"><span class="grid-bar"></span>${labels.map(() => html`<span class="grid-cell"></span>`)}</div></div>`;
 }
 
-/** Art eines früheren Schritts: Der Job kann seither anders aussehen, dann verrät es höchstens die Beschriftung. */
-function typeOf(label, now) {
-  if (now && (now.name === label || label.endsWith(now.file || now.url || now.procedure))) return now.type;
-  return label.startsWith('API ') ? 'http' : label.startsWith('DB ') ? 'sql' : /\.h(wf|pl)$/.test(label) ? 'hop' : '';
+/** Unter dem Raster steht das Datum, wenn ein neuer Tag beginnt, dazwischen ab und zu die Uhrzeit. */
+function startLabels(runs) {
+  let last = -9;
+  let shown = '';
+  return runs.map((r, i) => {
+    const date = isoDay(r.startedAt);
+    if (i - last < (date === shown ? 4 : 3)) return '';
+    last = i;
+    const text = date === shown ? clock(r.startedAt) : `${date.slice(8)}.${date.slice(5, 7)}.`;
+    shown = date;
+    return text;
+  });
 }
 
 function step(s, i) {

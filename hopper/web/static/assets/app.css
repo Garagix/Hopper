@@ -236,15 +236,23 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .plan-now b { bottom: -24px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
 
 /* --- Job --- */
-.grid { min-width: 640px; display: flex; flex-direction: column; gap: 6px; }
-.grid-row { display: flex; align-items: center; font-size: 13px; color: var(--mut); }
-.grid-row > :first-child { flex: 0 0 190px; padding-right: 12px; font-size: 14px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grid-row > .with-icon > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.grid-row > :not(:first-child) { flex: 1 1 0; max-width: 90px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; text-decoration: none; color: inherit; }
-.grid-bars { height: 92px; align-items: stretch; }
-.grid-bars > :first-child { align-self: flex-end; }
-.grid-bars i { width: 20px; min-height: 2px; border-radius: 3px 3px 0 0; }
-.cell { width: 26px; height: 26px; border-radius: 5px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; }
+.grid { --bars: 104px; --names: 220px; display: flex; padding-bottom: 26px; font-size: 14px; }
+.grid-names { flex: 0 0 var(--names); min-width: 0; }
+.grid-axis { position: relative; height: var(--bars); font-size: 12px; line-height: 14px; color: var(--mut); }
+.grid-axis b { position: absolute; left: 0; bottom: 6px; font-size: 14px; color: var(--ink); }
+.grid-axis span { position: absolute; right: 8px; top: 1px; }
+.grid-axis span:nth-of-type(2) { top: calc(50% - 3px); }
+.grid-axis span:nth-of-type(3) { top: auto; bottom: 0; }
+.grid-name { height: 30px; padding-right: 12px; border-top: 1px solid var(--line); line-height: 29px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-name:last-child, .grid-run .grid-cell:nth-last-child(2), .grid-rest .grid-cell:last-child { height: 31px; border-bottom: 1px solid var(--line); }
+.grid-run { position: relative; flex: 0 0 20px; color: var(--mut); text-decoration: none; }
+.grid-run:hover, .grid-run:focus-visible { background: var(--tint); color: var(--ink); }
+.grid-rest { flex: 1; min-width: 0; }
+.grid-bar { display: flex; align-items: flex-end; justify-content: center; height: var(--bars); padding-top: 8px; background: linear-gradient(var(--line), var(--line)) 0 8px / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 calc(50% + 4px) / 100% 1px no-repeat; }
+.grid-bar i { width: 14px; min-height: 2px; border-radius: 3px 3px 0 0; }
+.grid-cell { display: grid; place-items: center; height: 30px; border-top: 1px solid var(--line); }
+.grid-start { position: absolute; left: 3px; top: 100%; padding-top: 5px; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.cell { width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; color: #fff; font: 700 13px/1 Inter, "Segoe UI", sans-serif; }
 :root[data-theme="dark"] .cell { color: var(--bg); }
 .cell.fill-off { background: none; border: 1.5px solid var(--off); }
 .number { flex: none; width: 30px; height: 30px; border-radius: 30px; display: grid; place-items: center; background: var(--tint); color: var(--acc); font-weight: 700; }
@@ -362,6 +370,7 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
   .user { width: auto; }
   #account-menu { inset: 62px 12px auto auto; }
   #toast { bottom: 80px; }
+  .grid { --names: 130px; }
 }
 @media (max-width: 900px) {
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
