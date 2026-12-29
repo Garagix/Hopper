@@ -1,0 +1,33 @@
+{
+  "name": "beispiel_fehlertest",
+  "description": "Beispiel: bricht absichtlich ab, um Alarm und Loganalyse zu prüfen (nur manuell)",
+  "enabled": true,
+  "cron": "",
+  "after": [],
+  "project": "beispiel",
+  "environment": "",
+  "logLevel": "Basic",
+  "steps": [
+    {
+      "file": "workflows/wf_fehler.hwf",
+      "parameters": {},
+      "runConfig": ""
+    }
+  ],
+  "parameters": {
+    "LAUF_NAME": "fehlertest"
+  },
+  "retries": 1,
+  "retryDelayMinutes": 1,
+  "timeoutMinutes": 10,
+  "warnAfterMinutes": 0,
+  "alarm": [
+    "teams",
+    "email"
+  ],
+  "alarmTeamsChannel": "",
+  "alarmEmailTo": [],
+  "alarmOnSuccess": false,
+  "allowParallel": false,
+  "owner": ""
+}

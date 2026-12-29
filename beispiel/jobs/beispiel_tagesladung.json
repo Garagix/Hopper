@@ -1,0 +1,40 @@
+{
+  "name": "beispiel_tagesladung",
+  "description": "Beispiel: zwei Hop-Schritte nacheinander, werktags 06:00",
+  "enabled": false,
+  "cron": "0 6 * * 1-5",
+  "after": [],
+  "project": "beispiel",
+  "environment": "",
+  "logLevel": "Basic",
+  "steps": [
+    {
+      "file": "workflows/wf_erfolg.hwf",
+      "parameters": {},
+      "runConfig": ""
+    },
+    {
+      "file": "pipelines/pl_zeilen_erzeugen.hpl",
+      "parameters": {
+        "ANZAHL": "3"
+      },
+      "runConfig": ""
+    }
+  ],
+  "parameters": {
+    "LAUF_NAME": "tagesladung"
+  },
+  "retries": 2,
+  "retryDelayMinutes": 10,
+  "timeoutMinutes": 45,
+  "warnAfterMinutes": 30,
+  "alarm": [
+    "teams",
+    "email"
+  ],
+  "alarmTeamsChannel": "",
+  "alarmEmailTo": [],
+  "alarmOnSuccess": false,
+  "allowParallel": false,
+  "owner": ""
+}
