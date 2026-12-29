@@ -26,3 +26,32 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run pytest -n auto
+
+  datenbanken: # API- und DB-Schritte gegen echte Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: nur-test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: nur-test
+          MYSQL_DATABASE: test
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pnur-test" --health-interval 2s --health-retries 60
+    env:
+      HOPPER_TEST_POSTGRESQL: '{"server": "127.0.0.1", "user": "postgres", "password": "nur-test", "database": "postgres"}'
+      HOPPER_TEST_MYSQL: '{"server": "127.0.0.1", "user": "root", "password": "nur-test", "database": "test"}'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install uv
+      - run: uv sync --locked
+      - run: uv run pytest tests/test_step.py -rs

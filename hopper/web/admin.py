@@ -88,7 +88,7 @@ def git_pull(user: Admin, ctx: Ctx, body: Body) -> dict[str, Any]:
 
 @router.get("/api/connections")
 def list_connections(user: Viewer, ctx: Ctx) -> dict[str, Any]:
-    return {"items": ctx.connections.all(ctx.jobs), "oracleDriver": False}
+    return {"items": ctx.connections.all(ctx.jobs), "oracleDriver": True}
 
 
 @router.get("/api/connections/{name}")

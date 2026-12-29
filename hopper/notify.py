@@ -15,7 +15,6 @@ import http.client
 import json
 import logging
 import smtplib
-import ssl
 import urllib.error
 import urllib.request
 from datetime import datetime, time, timedelta
@@ -31,6 +30,7 @@ from .messages import Message
 from .schedule import HHMM, int_list
 from .settings import Settings
 from .store import Store
+from .tls import tls_context
 from .vault import SMTP_PASSWORD, TEAMS_DEFAULT, TEAMS_PREFIX, Vault
 
 EVENTS = {
@@ -67,7 +67,7 @@ def send_teams(vault: Vault, message: Message, channel: str = "") -> None:
     data = json.dumps(messages.teams_card(message), ensure_ascii=False).encode()
     try:
         request = urllib.request.Request(url, data, {"Content-Type": "application/json; charset=utf-8"})
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS):
+        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS, context=tls_context()):
             pass
     except urllib.error.HTTPError as e:
         e.close()
@@ -96,10 +96,7 @@ def send_mail(settings: Settings, vault: Vault, message: Message, to: list[str])
     mail.set_content(messages.mail_text(message))
     mail.add_alternative(messages.mail_html(message), subtype="html")
 
-    tls = ssl.create_default_context()
-    # Firmeneigene Zertifizierungsstellen erfüllen die strenge Prüfung ab Python 3.13 oft nicht.
-    # Kette und Hostname werden weiter geprüft.
-    tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    tls = tls_context()
     host, port = config["smtpHost"], int(config["smtpPort"])
     try:
         if config["useSsl"] and port == 465:  # verschlüsselt von Anfang an, sonst STARTTLS

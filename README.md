@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Kern, API, Anmeldung, Weboberfläche und Meldungen (Schritt 3 von 4 läuft). Es fehlen noch: API- und DB-Schritte, Betrieb als Windows-Dienst.
+**Stand:** Kern, API, Anmeldung, Weboberfläche und Meldungen sowie API- und DB-Schritte (Schritt 3 von 4). Es fehlt noch: Betrieb als Windows-Dienst.
 
 ![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
@@ -106,6 +106,24 @@ Hop schreibt seine Audit-Dateien nach `<Hop>\audit`. Einen anderen Ordner legt d
 
 Die Oberfläche ist HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Sie lädt nichts aus dem Internet. Die Schrift Inter (OFL) und die Symbole von Phosphor (MIT) liegen im Repo, ihre Lizenzen daneben.
 
+## API- und DB-Schritte
+
+Ein Schritt kann statt Hop auch eine API aufrufen oder eine Prozedur in einer Datenbank starten. `${NAME}` steht darin für einen Parameter. Die Zugangsdaten liegen als Verbindung unter Administration, nie im Job.
+
+| Datenbank | Parameter | Auf dem Server nötig |
+|---|---|---|
+| SQL Server | nach Name | nichts, der Treiber ist dabei |
+| Oracle ab 12.1 | nach Name | nichts. Nur die Anmeldung mit dem Windows-Konto braucht den Oracle Client |
+| PostgreSQL | nach Name | nichts. Funktionen gehen auch |
+| MySQL | nach Reihenfolge | nichts |
+| ODBC, zum Beispiel DB2 | nach Reihenfolge | Treiber und Datenquelle (System-DSN, 64 Bit) |
+
+- **Fehler:** Ein Rückgabewert ungleich 0 (SQL Server) und jeder Fehler der Datenbank lassen den Schritt fehlschlagen.
+- **Log:** Meldungen der Prozedur (`PRINT`, `DBMS_OUTPUT`, `RAISE NOTICE`) und die ersten 20 Zeilen jedes Ergebnisses.
+- **Zeitlimit:** Die Datenbank bricht 15 Sekunden vor dem Limit des Jobs selbst ab. Bei einem Abbruch von Hand kann eine Prozedur in der Datenbank noch weiterlaufen.
+- **TNS-Alias bei Oracle:** Server leer lassen. Die Umgebungsvariable `TNS_ADMIN` nennt den Ordner der `tnsnames.ora`.
+- **SQL Server:** Ohne die Option `Encrypt=yes` ist nur die Anmeldung verschlüsselt, wie im alten Tool.
+
 ## Meldungen
 
 Hopper meldet an Teams (Webhook aus „Workflows“) und per E-Mail. Eingerichtet wird das unter Administration, Benachrichtigungen. Jeder Job kann einen eigenen Teams-Kanal und eigene Empfänger haben.
@@ -147,7 +165,7 @@ Neu gegenüber dem alten Tool:
 - **Projektordner nicht erreichbar:** Der Job startet und schlägt sichtbar fehl. Das alte Tool ließ ihn still aus.
 - **Ende der Sommerzeit:** Beide Tools starten einen Job um 02:30 Uhr nur einmal, in der ersten der beiden Stunden. Die Vorschau des alten Tools zeigte die zweite.
 - **Datei-Auslöser:** entfällt. Ein Job mit `fileTrigger` bekommt eine Warnung.
-- **API- und DB-Schritte:** Ein Job mit so einem Schritt gilt bis zu ihrer Umsetzung als fehlerhaft und startet nicht.
+- **Verbindungen in alter Form** (fertiger Connection-String): bei Datenbanken bitte neu erfassen. Die Weboberfläche zeigt sie an.
 
 ## Entwicklung
 
@@ -157,7 +175,7 @@ uv run pytest -n auto
 uv run ruff check
 ```
 
-Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. `tests/data/startzeiten.json` enthält Startzeiten, die das alte Tool berechnet hat.
+Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tests für PostgreSQL und MySQL laufen nur mit einer Datenbank, siehe `tests/test_step.py`. SQL Server und Oracle sind nicht automatisch getestet. `tests/data/startzeiten.json` enthält Startzeiten, die das alte Tool berechnet hat.
 
 | Modul | Aufgabe |
 |---|---|
@@ -168,6 +186,7 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. `tests/
 | `jobs.py`, `job_folder.py` | Jobs prüfen, Job-Ordner lesen und ändern |
 | `web/` | Webserver, Anmeldung, API, Datenstrom für Änderungen |
 | `web/static/assets/` | Oberfläche: Einstieg `app.js`, in `js/` `core.js` (Darstellung, API-Aufrufe) und eine Datei je Seite |
+| `step.py`, `database.py` | API- und DB-Schritte, Unterschiede der Datenbank-Treiber |
 | `notify.py`, `messages.py` | Meldungen: Warteschlange und Versand, Inhalt und Darstellung |
 | `users.py`, `vault.py`, `connections.py` | Benutzer, Passwörter, Verbindungen |
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |

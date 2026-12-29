@@ -22,6 +22,7 @@ from . import hop, proc, runs
 from .clock import MINUTE, count_text, duration_text, now_ms, zone
 from .logs import RunLog, error_lines
 from .settings import Settings
+from .step import step_command
 from .store import Store
 
 POLL_SECONDS = 0.5
@@ -90,12 +91,16 @@ class Worker:
         )
         reason = ""
         try:
-            command = hop.hop_run_command(self.settings, self.job, step, self.run["parameters"])
+            if step["type"] == "hop":
+                command = hop.hop_run_command(self.settings, self.job, step, self.run["parameters"])
+            else:
+                command = step_command(self.settings, self.id, idx, self._seconds_left())
         except hop.HopError as e:
             self.log.line(f"FEHLER: {e}")
             exit_code = 9
         else:
-            self.log.line(f"Befehl: {command.display}")
+            if command.display:
+                self.log.line(f"Befehl: {command.display}")
             try:
                 exit_code, reason = self._execute(command)
             except OSError as e:
@@ -123,6 +128,15 @@ class Worker:
             self.log.line(f"FEHLER: Schritt {idx + 1} fehlgeschlagen mit Exit-Code {exit_code} ({took}).")
         self.store.update_step(self.id, idx, status=status, exit_code=exit_code, ended_at=now_ms())
         return result
+
+    def _seconds_left(self) -> int:
+        """Was dem nächsten Schritt bleibt: Zeitlimit des Schritts oder Rest der höchsten Laufzeit, 0 = ohne Limit."""
+        limits = []
+        if self.job["timeoutMinutes"]:
+            limits.append(self.job["timeoutMinutes"] * MINUTE)
+        if self.max_run:
+            limits.append(self.started + self.max_run - now_ms())
+        return max(1, round(min(limits) / 1000)) if limits else 0
 
     def _max_run_text(self) -> str:
         return count_text(self.max_run / MINUTE, "Minute", "Minuten")
