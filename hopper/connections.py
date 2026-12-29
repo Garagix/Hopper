@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+import time
+from typing import TYPE_CHECKING, Any
 
 from .errors import UserError
-from .jobs import Job
 from .vault import CONNECTION_PREFIX, NAME, Vault
+
+if TYPE_CHECKING:
+    from .jobs import Job
 
 KINDS = {
     "sqlserver": "SQL Server",
@@ -75,6 +78,16 @@ class Connections:
         if not text:
             raise UserError(f"Verbindung '{name}' gibt es nicht.")
         return json.loads(text)
+
+    def kinds(self) -> dict[str, str]:
+        """Name und Art aller Verbindungen. Art leer = nicht lesbar, etwa nach einem Umzug auf einen anderen Rechner."""
+        result = {}
+        for name in self.vault.names(CONNECTION_PREFIX):
+            try:
+                result[name] = str(self.find(name)["kind"])
+            except Exception:
+                result[name] = ""
+        return result
 
     def public(self, name: str) -> dict[str, Any]:
         c = self.find(name)
@@ -162,6 +175,17 @@ class Connections:
         self.vault.set(CONNECTION_PREFIX + name, "")
 
     def test(self, name: str) -> str:
-        if self.find(name)["kind"] == "http":
+        from . import database  # erst hier: die Treiber braucht sonst nur der Schritt
+
+        c = self.find(name)
+        if c["kind"] == "http":
             return "API-Verbindungen werden erst beim Aufruf geprüft."
-        raise UserError("Datenbank-Verbindungen kann Hopper noch nicht prüfen.")
+        started = time.monotonic()
+        try:
+            db = database.connect(c)
+        except database.Failed as e:
+            raise UserError(str(e)) from None
+        try:
+            return f"Verbindung steht ({db.describe()}, {round((time.monotonic() - started) * 1000)} ms)."
+        finally:
+            db.close()

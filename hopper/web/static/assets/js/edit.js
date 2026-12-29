@@ -271,7 +271,8 @@ const httpFields = (s, { connections }) => html`<div class="fields">
 const sqlFields = (s, { connections }) => html`<div class="fields">
     <label>Verbindung<select data-field="connection">${options([['', 'Verbindung wählen'], ...connectionNames(connections, s, false)], s.connection)}</select><span class="hint">Verbindungen legst du unter Administration an.</span></label>
     <label>Prozedur<input class="mono" data-field="procedure" value="${s.procedure}" placeholder="dbo.usp_Tagesladung"><span class="hint">Ein Rückgabewert ungleich 0 gilt als Fehler.</span></label></div>
-  ${pairs('parameters', 'Parameter der Prozedur', s.parameters)}`;
+  ${pairs('parameters', 'Parameter der Prozedur', s.parameters)}
+  <p class="hint">SQL Server, Oracle und PostgreSQL ordnen nach dem Namen zu, MySQL und ODBC nach der Reihenfolge.</p>`;
 
 const withCurrent = (names, current) => [...new Set([...names, ...(current ? [current] : [])])].map((n) => [n, names.includes(n) ? n : `${n} (nicht vorhanden)`]);
 const connectionNames = (all, step, http) => withCurrent(all.filter((c) => (c.kind === 'http') === http).map((c) => c.name), step.connection);

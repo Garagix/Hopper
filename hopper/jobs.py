@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -11,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 from . import hop
 from .clock import zone
+from .connections import Connections
 from .schedule import (
     HHMM,
     ScheduleError,
@@ -23,6 +25,8 @@ from .schedule import (
     schedule_defaults,
 )
 from .settings import Settings
+from .settings_edit import is_mail_address
+from .vault import Vault
 
 # Groß- und Kleinschreibung zählt nirgends: das alte Tool (PowerShell, Windows) hat sie auch nicht unterschieden.
 JOB_NAME = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}", re.IGNORECASE)
@@ -30,6 +34,10 @@ LOCK_GROUP = re.compile(r"[a-z0-9][a-z0-9_\-]{0,39}")
 PARAMETER = re.compile(r"[A-Za-z_][A-Za-z0-9_.\-]*")
 STEP_PARAMETER = re.compile(r"[A-Za-z_@][A-Za-z0-9_.\-]*")  # @ nur für Prozedur-Parameter
 STEP_TYPES = ("hop", "http", "sql")
+HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+EXPECT_STATUS = re.compile(r"\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*")
+HEADER = re.compile(r"[A-Za-z0-9\-]+")
+PROCEDURE = re.compile(r"[A-Za-z_\[][A-Za-z0-9_$#\[\].]{0,200}")
 COUNTERS = ("retries", "retryDelayMinutes", "timeoutMinutes", "warnAfterMinutes", "maxRunMinutes", "maxWaitMinutes")
 
 
@@ -100,6 +108,8 @@ def normalize_step(raw: Any) -> dict[str, Any]:
     step["type"] = kind
     step["parameters"] = _parameters(step["parameters"])
     step["onError"] = str(step["onError"] or "stop").lower()
+    if not isinstance(step.get("headers", {}), dict):
+        raise ValueError("headers muss aus Name: Wert bestehen.")
     if "method" in step:
         step["method"] = str(step["method"]).upper()
     return step
@@ -148,21 +158,54 @@ def step_label(step: dict[str, Any]) -> str:
 # --- Prüfung ----------------------------------------------------------------------------------
 
 
+def _check_call(step: dict[str, Any], connections: dict[str, str] | None) -> list[str]:
+    """API- und DB-Schritte. connections: Name und Art, None = gerade nicht lesbar."""
+    errors = []
+    name, api = step["connection"], step["type"] == "http"
+    if api:
+        if step["method"] not in HTTP_METHODS:
+            errors.append(f"Methode '{step['method']}' unbekannt ({', '.join(HTTP_METHODS)}).")
+        if not re.match(r"https?://|\$\{", str(step["url"])):
+            errors.append("Die URL muss mit http:// oder https:// beginnen.")
+        if step["expectStatus"] and not EXPECT_STATUS.fullmatch(str(step["expectStatus"])):
+            errors.append("Erwarteter Status z. B. 200-299 oder 200,202.")
+        errors += [f"Header-Name '{h}' ist ungültig." for h in step["headers"] if not HEADER.fullmatch(h)]
+    else:
+        if not name:
+            errors.append("Datenbank-Verbindung fehlt.")
+        if not PROCEDURE.fullmatch(str(step["procedure"])):
+            errors.append("Prozedurname ungültig (z. B. dbo.usp_Tagesladung oder DWH.PKG_LADEN.TAGESLADUNG).")
+    if name and connections is not None:
+        if name not in connections:
+            errors.append(f"Verbindung '{name}' gibt es nicht (Administration > Verbindungen).")
+        elif not connections[name]:
+            errors.append(f"Verbindung '{name}' ist nicht lesbar. Bitte unter Administration neu erfassen.")
+        elif (connections[name] == "http") != api:
+            errors.append(f"Verbindung '{name}' ist keine {'API' if api else 'Datenbank'}-Verbindung.")
+    return errors
+
+
 def _check_step(
-    step: dict[str, Any], label: str, job: dict[str, Any], config: hop.HopConfig | None, found: Job
+    step: dict[str, Any],
+    label: str,
+    job: dict[str, Any],
+    config: hop.HopConfig | None,
+    connections: dict[str, str] | None,
+    found: Job,
 ) -> None:
     errors = found.errors
     if step["type"] not in STEP_TYPES:
         errors.append(f"{label}: Typ '{step['type']}' unbekannt (hop, http, sql).")
         return
-    if step["type"] != "hop":
-        errors.append(f"{label}: Schritte vom Typ '{step['type']}' kann Hopper noch nicht ausführen.")
-        return
     if step["onError"] not in ("stop", "continue", "ignore"):
         errors.append(f"{label}: onError '{step['onError']}' unbekannt (stop, continue, ignore).")
-    for key, value in step["parameters"].items():
+    for key in step["parameters"]:
         if not STEP_PARAMETER.fullmatch(key):
             errors.append(f"{label}: Parametername '{key}' ist ungültig.")
+    if step["type"] != "hop":
+        errors += [f"{label}: {e}" for e in _check_call(step, connections)]
+        return
+    for key, value in step["parameters"].items():
         if error := hop.forbidden_text(f"{key}={value}", f"{label}, Parameter {key}"):
             errors.append(error)
     if error := hop.forbidden_text(step["runConfig"], f"{label}, Run-Configuration"):
@@ -199,6 +242,12 @@ def check_jobs(jobs: list[Job], settings: Settings, tz: ZoneInfo) -> None:
         config = hop.HopConfig.load(settings)
     except hop.HopUnavailable as e:
         config_problem = str(e)
+    teams_channels: list[str] | None = None
+    connections: dict[str, str] | None = None
+    with contextlib.suppress(OSError, ValueError):  # secrets.json gerade nicht lesbar: dann ohne diese Prüfungen
+        teams_channels = Vault(settings.root).teams_channels()
+        if any(s["type"] in ("http", "sql") for j in jobs if not j.errors for s in j["steps"]):
+            connections = Connections(Vault(settings.root)).kinds()
     by_name: dict[str, Job] = {}
     for job in jobs:
         by_name.setdefault(job.name.lower(), job)
@@ -231,7 +280,7 @@ def check_jobs(jobs: list[Job], settings: Settings, tz: ZoneInfo) -> None:
         if not d["steps"]:
             errors.append("Mindestens ein Schritt ist nötig.")
         for number, step in enumerate(d["steps"], 1):
-            _check_step(step, f"Schritt {number}", d, config, job)
+            _check_step(step, f"Schritt {number}", d, config, connections, job)
         for key, value in d["parameters"].items():
             if not PARAMETER.fullmatch(key):
                 errors.append(f"Parametername '{key}' ist ungültig.")
@@ -257,6 +306,14 @@ def check_jobs(jobs: list[Job], settings: Settings, tz: ZoneInfo) -> None:
                 errors.append(f"Vorgänger '{name}' existiert nicht.")
         if job.name not in d["after"] and _in_cycle(job.name, after | {job.name: d["after"]}):
             errors.append("Die Abhängigkeiten (after) bilden einen Kreis.")
+        for channel in d["alarm"]:
+            if channel not in ("teams", "email"):
+                errors.append(f"Alarmkanal '{channel}' unbekannt (teams, email).")
+        for address in d["alarmEmailTo"]:
+            if not is_mail_address(address):
+                errors.append(f"E-Mail-Adresse '{address}' ist ungültig.")
+        if (channel := d["alarmTeamsChannel"]) and teams_channels is not None and channel not in teams_channels:
+            job.warnings.append(f"Teams-Kanal '{channel}' ist nicht eingerichtet. Meldungen dorthin kommen nicht an.")
         if config_problem:
             job.warnings.append(config_problem)
 
