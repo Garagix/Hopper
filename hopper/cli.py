@@ -15,17 +15,21 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from . import __version__, runs
+from . import __version__, https, runs, service
 from .clock import duration_text, now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
 from .logs import decode
+from .migrate import Group, Migration
 from .server import AlreadyRunning, Server, server_running
 from .settings import Settings
 from .store import FINAL, Store
 from .users import Users
+
+if TYPE_CHECKING:
+    from cryptography import x509
 
 EXIT_USAGE = 2
 EXIT_BLOCKED = 5
@@ -197,6 +201,122 @@ class Cli:
         print("Abbruch angefordert.")
         return 0
 
+    # --- Umzug vom alten Tool ---
+
+    def migrate(self) -> int:
+        migration = Migration(self.settings, self.args.ordner)
+        if self.args.einstellungen:
+            for hint in migration.copy_settings(self.args.port):
+                print(f"Hinweis: {hint}")
+            print(
+                "Einstellungen, Benutzer, Passwörter und Verbindungen sind übernommen. Das alte Tool ist unverändert."
+            )
+            return 0
+        if self.args.zurueck:
+            jobs = migration.check_back(self.args.job)
+            question, action = "Zurück ins alte Tool", migration.move_back
+        elif self.args.job:
+            jobs, hints = migration.check_move(self.args.job)
+            for hint in hints:
+                print(f"Hinweis: {hint}")
+            question, action = "Umziehen nach Hopper", migration.move
+        else:
+            return self._show_migration(migration)
+        if not jobs:
+            raise CliError("Bitte mindestens einen Job nennen.")
+        print(f"{question}: {', '.join(j.name for j in jobs)}")
+        if not self.args.ja and input("Jetzt umziehen? [j/N] ").strip().lower() not in ("j", "ja"):
+            print("Nichts geändert.")
+            return 0
+        action(jobs)
+        print("Fertig. Beide Tools lesen die Änderung in den nächsten 30 Sekunden ein.")
+        return 0
+
+    def _show_migration(self, migration: Migration) -> int:
+        groups = migration.groups()
+        moved = len(migration.old_jobs()) - sum(len(g.jobs) for g in groups)
+        print(f"{moved} Jobs umgezogen, {sum(len(g.jobs) for g in groups)} noch im alten Tool.")
+        for number, group in enumerate(groups, 1):
+            self._show_group(number, group)
+        if twice := migration.active_twice():
+            print(f"\nACHTUNG, an beiden Stellen aktiv: {', '.join(twice)}. Bitte im alten Tool pausieren.")
+            return 1
+        return 0
+
+    def _show_group(self, number: int, group: Group) -> None:
+        print(f"\nGruppe {number}" + (f": {'; '.join(group.reasons)}" if group.reasons else ""))
+        for job in group.jobs:
+            following = job.timer.next_after(now_ms())[:1] if job.timer and job.enabled and not job.errors else []
+            state = "fehlerhaft" if job.errors else ("aktiv" if job.enabled else "pausiert")
+            print(f"  {job.name:<40} {state:<11} {self.clock(following[0]) if following else '-'}")
+
+    # --- HTTPS ---
+
+    def https_request(self) -> int:
+        path = https.create_request(self.settings, self.args.servername)
+        print(f"Antrag: {path}")
+        print("Bitte bei der Zertifizierungsstelle der IT einreichen, Vorlage „Webserver“.")
+        print("Danach: hopper https zertifikat <Datei von der IT>")
+        return 0
+
+    def https_import(self) -> int:
+        path = self.args.datei
+        password = getpass.getpass("Passwort der Datei: ") if https.is_pfx(path) else ""
+        return self._https_on(https.import_file(self.settings, path, password))
+
+    def https_self_signed(self) -> int:
+        self._https_on(https.self_signed(self.settings, self.args.servername))
+        print(f"Browser warnen, bis {https.Files.of(self.settings).certificate} auf den Arbeitsplätzen verteilt ist.")
+        return 0
+
+    def _https_on(self, certificate: x509.Certificate) -> int:
+        names = https.names_of(certificate)
+        server = self.settings["server"]
+        on = server["protocol"] == "https"
+        port = self.args.port or (int(server["port"]) if on else 8443)
+        redirect = self.args.umleiten
+        if redirect is None:
+            redirect = int(server["httpRedirectPort"] if on else server["port"])
+        url = https.switch_on(self.settings, self.args.adresse or names[0], port, redirect)
+        print(f"Zertifikat für {', '.join(names)}, gültig bis {certificate.not_valid_after_utc:%d.%m.%Y}.")
+        print(f"Adresse nach dem Neustart von Hopper: {url}")
+        return 0
+
+    def https_off(self) -> int:
+        port = int(self.settings["server"]["httpRedirectPort"]) or 8080
+        print(f"HTTPS ist aus. Adresse nach dem Neustart von Hopper: {https.switch_off(self.settings, port)}")
+        return 0
+
+    def https_status(self) -> int:
+        status, text = https.check(self.settings)
+        print(text)
+        return 0 if status == "ok" else 1
+
+    # --- Windows-Dienst ---
+
+    def service_install(self) -> int:
+        account = service.normal_account(self.args.konto)
+        password = getpass.getpass(f"Passwort von {account}: ") if service.needs_password(account) else ""
+        for hint in service.install(self.settings, self.args.name, account, password):
+            print(f"Hinweis: {hint}", file=sys.stderr)
+        print(f"Dienst {self.args.name} ist eingerichtet. Starten: Start-Service {self.args.name}")
+        return 0
+
+    def service_remove(self) -> int:
+        service.remove(self.settings, self.args.name)
+        print(f"Dienst {self.args.name} ist entfernt. Jobs, Einstellungen und Läufe sind noch da.")
+        return 0
+
+    def service_status(self) -> int:
+        found = service.query(self.args.name)
+        if not found:
+            raise CliError(f"Den Dienst '{self.args.name}' gibt es nicht. Einrichten: hopper dienst einrichten")
+        print(f"Dienst:    {self.args.name}, {'läuft' if found['running'] else 'läuft nicht'}")
+        print(f"Starttyp:  {'automatisch' if found['automatic'] else 'nicht automatisch'}")
+        print(f"Konto:     {found['account']}")
+        print(f"Aufruf:    {found['command']}")
+        return 0 if found["running"] else EXIT_BLOCKED
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hopper", description="Orchestrierung für Apache Hop")
@@ -238,6 +358,44 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("stopp", help="Lauf abbrechen")
     p.add_argument("lauf", help="Lauf-ID oder Jobname (dann der letzte Lauf)")
     p.set_defaults(call=Cli.stop)
+
+    p = commands.add_parser("umzug", help="Jobs vom alten Tool übernehmen, ohne Jobnamen: Überblick")
+    p.add_argument("ordner", type=Path, help="Ordner des alten Tools")
+    p.add_argument("job", nargs="*", help="diese Jobs umziehen")
+    p.add_argument("--zurueck", action="store_true", help="diese Jobs zurück ins alte Tool")
+    p.add_argument("--ja", action="store_true", help="nicht nachfragen")
+    p.add_argument("--einstellungen", action="store_true", help="Einstellungen, Benutzer und Verbindungen übernehmen")
+    p.add_argument("--port", type=int, default=8081, help="Port von Hopper, solange beide laufen (Standard: 8081)")
+    p.set_defaults(call=Cli.migrate)
+    p = commands.add_parser("https", help="HTTPS einrichten, wirkt nach einem Neustart von Hopper")
+    actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
+    p = actions.add_parser("antrag", help="Zertifikat bei der IT beantragen, der Schlüssel bleibt hier")
+    p.add_argument("servername", nargs="+", help="Namen des Servers, z. B. hop01.firma.local hop01")
+    p.set_defaults(call=Cli.https_request)
+    imported = actions.add_parser("zertifikat", help="Zertifikat der IT einspielen und HTTPS einschalten")
+    imported.add_argument("datei", type=Path, help=".pfx mit Schlüssel, oder .cer/.p7b als Antwort auf den Antrag")
+    imported.set_defaults(call=Cli.https_import)
+    own = actions.add_parser("selbst", help="selbst ausgestelltes Zertifikat, nur für den Übergang")
+    own.add_argument("servername", nargs="+")
+    own.set_defaults(call=Cli.https_self_signed)
+    for p in (imported, own):
+        p.add_argument("--port", type=int, help="Standard: 8443")
+        p.add_argument("--umleiten", type=int, metavar="PORT", help="alte http-Adresse, 0 = keine Umleitung")
+        p.add_argument("--adresse", default="", help="Name für Links in Meldungen (Standard: erster im Zertifikat)")
+    actions.add_parser("aus", help="zurück zu http").set_defaults(call=Cli.https_off)
+    actions.add_parser("status", help="Namen und Ablauf des Zertifikats").set_defaults(call=Cli.https_status)
+
+    p = commands.add_parser("dienst", help="Hopper als Windows-Dienst einrichten")
+    actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
+    p = actions.add_parser("einrichten", help="Dienst anlegen oder ändern (als Administrator)")
+    p.add_argument(
+        "--konto", default="", help="DOMÄNE\\Name, ein gMSA endet auf $ (Standard: eigenes Konto des Dienstes)"
+    )
+    p.set_defaults(call=Cli.service_install)
+    actions.add_parser("entfernen", help="Dienst stoppen und löschen").set_defaults(call=Cli.service_remove)
+    actions.add_parser("status", help="Zustand, Starttyp und Konto").set_defaults(call=Cli.service_status)
+    for p in actions.choices.values():
+        p.add_argument("--name", default=service.NAME, help=f"Name des Dienstes (Standard: {service.NAME})")
     return parser
 
 

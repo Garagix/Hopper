@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from . import https, service
 from .hop import WINDOWS, HopConfig, HopError, account, folder_problem
 from .jobs import Job
 from .projects import used_projects
@@ -28,6 +29,12 @@ def system_check(
         items.append({"title": title, "status": status, "detail": detail})
 
     add("Läuft ohne Anmeldung", *_session())
+    if found := service.query(os.environ.get(service.ENV_NAME, "")):
+        if found["automatic"]:
+            add("Startet mit dem Server", "ok", "Starttyp Automatisch")
+        else:
+            add("Startet mit dem Server", "error", "Nein. Bitte den Starttyp des Dienstes auf „Automatisch“ stellen.")
+        add("Dienstkonto", *_service_account(found["account"]))
 
     tool = settings.hop_home / f"hop-run.{'bat' if WINDOWS else 'sh'}"
     if tool.is_file():
@@ -64,8 +71,7 @@ def system_check(
         add("Meldungen", "ok", ", ".join(channels))
     else:
         add("Meldungen", "warn", "Weder Teams noch E-Mail sind eingeschaltet. Ein Fehler in der Nacht fällt nicht auf.")
-    if settings["server"]["protocol"] != "https":
-        add("HTTPS", "warn", "Aus: Passwörter gehen unverschlüsselt durchs Netz.")
+    add("HTTPS", *https.check(settings))
     return items
 
 
@@ -79,8 +85,19 @@ def _session() -> tuple[str, str]:
     if session.value == 0:  # Dienste laufen in Sitzung 0
         return "ok", f"Hopper läuft als Dienst unter {account()}."
     return "error", (
-        f"Hopper läuft in der Anmeldung von {account()} und endet beim Abmelden. Für den Betrieb als Dienst einrichten."
+        f"Hopper läuft in der Anmeldung von {account()} und endet beim Abmelden. Als Dienst einrichten: hopper dienst einrichten"
     )
+
+
+def _service_account(name: str) -> tuple[str, str]:
+    if name.endswith("$"):
+        return "ok", f"{name}, Windows wechselt das Passwort selbst."
+    if name.upper().startswith(("NT ", "LOCALSYSTEM")):
+        return "warn", (
+            f"{name} meldet sich im Netz als dieser Rechner an. Für Freigaben und Datenbanken mit Windows-Anmeldung"
+            " ist ein eigenes Dienstkonto nötig."
+        )
+    return "info", f"{name}. Bei einem persönlichen Konto endet der Dienst, sobald sich dessen Passwort ändert."
 
 
 def _java(settings: Settings) -> str:

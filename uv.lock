@@ -354,6 +354,7 @@ name = "hopper"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "mssql-python" },
     { name = "oracledb" },
@@ -376,6 +377,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=51" },
     { name = "fastapi", specifier = ">=0.170.3" },
     { name = "mssql-python", specifier = ">=1.20" },
     { name = "oracledb", specifier = ">=26.2" },

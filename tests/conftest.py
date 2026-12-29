@@ -32,7 +32,7 @@ class Env:
         hop = root / "hop"
         for folder in (self.project, self.job_folder, root / "config", hop / "config"):
             folder.mkdir(parents=True)
-        for name in ("ok", "zwei", "fehler", "lang", "wackelig", "umlaut"):
+        for name in ("ok", "zwei", "fehler", "lang", "mittel", "wackelig", "umlaut"):
             (self.project / f"{name}.hwf").write_text("<workflow/>")
         config = {
             "projectsConfig": {

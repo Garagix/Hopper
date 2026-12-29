@@ -19,6 +19,8 @@ match file.stem:
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         print(f"KIND {child.pid}", flush=True)
         time.sleep(60)
+    case "mittel":
+        time.sleep(12)
     case "wackelig":
         # scheitert beim ersten Mal, danach nicht mehr
         marker = file.with_suffix(".schon-gelaufen")

@@ -5,6 +5,7 @@ description = "Orchestrierung für Apache Hop: Zeitpläne, Folgejobs, Wiederholu
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "cryptography>=51",
     "fastapi>=0.170.3",
     "mssql-python>=1.20",
     "oracledb>=26.2",
