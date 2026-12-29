@@ -5,6 +5,7 @@ import { setEnabled, startJob } from './actions.js';
 import { runTable } from './runs.js';
 import { CROSS, stepType } from './icons.js';
 
+const MINUTE = 60000;
 const ON_ERROR = { continue: 'bei Fehler weiter', ignore: 'Fehler wird ignoriert' };
 const TABS = [['runs', 'Läufe'], ['plan', 'Zeitplan'], ['history', 'Verlauf der Änderungen']];
 
@@ -79,31 +80,42 @@ function runsTab(d) {
 
 /** So viele Läufe passen nebeneinander. Die neuesten sind so immer ohne Schieben zu sehen. */
 const fitting = () => {
-  const names = window.innerWidth <= 640 ? 130 : 220; // Breite der Schrittnamen und 20 px je Lauf, wie in app.css
-  return Math.min(Math.max(Math.floor(($('#page').clientWidth - 110 - names) / 20), 5), 30);
+  const names = window.innerWidth <= 640 ? 130 : 220; // Breite der Schrittnamen und mindestens 28 px je Lauf, wie in app.css
+  return Math.min(Math.max(Math.floor(($('#page').clientWidth - 110 - names) / 28), 5), 30);
 };
 
 /** Wie das Raster in Airflow: Spalten sind Läufe, Zeilen sind Schritte. So fällt auf, wenn immer derselbe Schritt klemmt. */
 function grid(runs) {
-  const longest = Math.max(...runs.map(elapsed), 1000);
+  const axis = timeAxis(Math.max(...runs.map(elapsed), 1000));
   const rows = Math.max(...runs.map((r) => r.steps.length));
   // Beschriftung vom neuesten Lauf: Die Schritte können sich seither geändert haben
   const labels = Array.from({ length: rows }, (_, i) => runs.findLast((r) => r.steps[i])?.steps[i].label);
   const starts = startLabels(runs);
   return html`<div class="grid ${starts.withTime && 'with-time'}">
-    <div class="grid-names"><div class="grid-axis" aria-hidden="true"><b>Dauer</b><span>${duration(longest)}</span><span>${duration(longest / 2)}</span><span>0</span></div>
+    <div class="grid-lines" aria-hidden="true">${axis.ticks.map((t) => html`<i data-style="bottom:${t.at}%"></i>`)}</div>
+    <div class="grid-names"><div class="grid-axis" aria-hidden="true"><b>${axis.unit}</b>${axis.ticks.map((t) => html`<span data-style="bottom:${t.at}%">${t.value}</span>`)}</div>
       ${labels.map((label) => html`<div class="grid-name" title="${label}">${label}</div>`)}</div>
     ${runs.map((r, c) => {
       const text = `${capital(when(r.startedAt))}, ${duration(elapsed(r))}, ${word(r.status)}`;
       const failed = r.steps.findIndex((s) => kind(s.status) === 'bad');
       return html`<a class="grid-run" href="${runHref(r.id)}" title="${text}" aria-label="${text}${failed >= 0 && `, Schritt ${failed + 1} fehlgeschlagen`}">
-        <span class="grid-bar"><i class="fill-${kind(r.status)}" data-style="height:${(100 * elapsed(r)) / longest}%"></i></span>
+        <span class="grid-bar"><i class="fill-${kind(r.status)}" data-style="height:${(100 * elapsed(r)) / axis.top}%"></i></span>
         ${labels.map((label, i) => {
           const status = r.steps[i]?.status;
           return html`<span class="grid-cell" title="${text}\n${label}: ${status ? word(status) : 'gab es nicht'}">${status && html`<i class="cell fill-${kind(status)}">${kind(status) === 'bad' && CROSS}</i>`}</span>`;
         })}<span class="grid-start">${starts.labels[c]}</span></a>`;
     })}
     <div class="grid-rest" aria-hidden="true"><span class="grid-bar"></span>${labels.map(() => html`<span class="grid-cell"></span>`)}</div></div>`;
+}
+
+/** Dauer-Achse mit runden Werten: höchstens vier Abschnitte, die Einheit steht einmal im Titel. */
+function timeAxis(longest) {
+  const [unit, size, steps] = longest < 2 * MINUTE ? ['Sekunden', 1000, [1, 2, 5, 10, 15, 30]]
+    : longest < 180 * MINUTE ? ['Minuten', MINUTE, [1, 2, 5, 10, 15, 30, 45]]
+      : ['Stunden', 60 * MINUTE, [1, 2, 3, 6, 12, 24]];
+  const step = steps.find((n) => n * size * 4 >= longest) ?? Math.ceil(longest / size / 4);
+  const parts = Math.ceil(longest / size / step);
+  return { unit, top: parts * step * size, ticks: Array.from({ length: parts + 1 }, (_, i) => ({ value: i * step, at: (100 * i) / parts })) };
 }
 
 /** Jeder Lauf trägt sein eigenes Datum. Die Uhrzeit kommt dazu, sobald ein Tag mehrere Läufe hat. */
