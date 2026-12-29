@@ -1,5 +1,5 @@
 // Start und Navigation: Der Teil der Adresse nach # bestimmt die Seite.
-import { $, $$, app, connect, get, html, ROLE_NAMES, may, toast, View } from './js/core.js';
+import { $, $$, app, connect, html, loadMe, ROLE_NAMES, may, toast, View } from './js/core.js';
 
 const PAGES = [
   // Muster, Datei, Bereich in der Navigation. Jede Seite wird erst beim ersten Öffnen geladen.
@@ -20,6 +20,7 @@ async function openPage() {
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   view?.close();
   $('#dialog').close();
+  $('#account-menu').hidePopover();
   // Neues Element je Seite: Eine langsame Antwort der alten Seite kann die neue nicht überschreiben
   const page = document.createElement('main');
   page.id = 'page';
@@ -55,14 +56,28 @@ document.addEventListener('click', (event) => {
   if (action) Promise.resolve(action(el, event)).catch((e) => toast(e.message, true));
 });
 
-app.me = await get('/api/me');
+/** Zeigt, wer angemeldet ist. Läuft auch, wenn ein Admin den Namen ändert. */
+function showMe() {
+  const { user, host } = app.me;
+  const name = user.name || user.username;
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  const texts = {
+    name, role: ROLE_NAMES[user.role], login: `Angemeldet als ${user.username}`, host: `Server ${host}`,
+    initials: (words.length > 1 ? words[0][0] + words.at(-1)[0] : name.slice(0, 2)).toUpperCase(),
+  };
+  $$('[data-me]').forEach((el) => { el.textContent = texts[el.dataset.me]; });
+  $('.user').title = `${name}, ${texts.role}`;
+  $('[data-nav=admin]').hidden = !may('admin');
+}
+
+await loadMe();
 try {
   new Intl.DateTimeFormat('de-DE', { timeZone: app.me.timeZone });
   app.tz = app.me.timeZone;
 } catch { /* dem Browser unbekannt, dann Europe/Berlin */ }
 window.Theme.apply(app.me.theme || app.me.defaultTheme);
-$('#account').textContent = `${app.me.user.name || app.me.user.username}, ${ROLE_NAMES[app.me.user.role]}`;
-$('[data-nav=admin]').hidden = !may('admin');
+showMe();
+app.meChanged = showMe;
 connect();
 window.addEventListener('hashchange', openPage);
 openPage();

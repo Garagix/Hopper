@@ -1,5 +1,5 @@
 // Administration. Jeder Reiter lädt seine Daten selbst.
-import { $, api, attempt, card, confirm, count, dialog, get, head, html, jobLinks, may, options, render, ROLE_NAMES, app, segments, stamp, toast, toList, url } from './core.js';
+import { $, api, attempt, card, confirm, count, dialog, get, head, html, jobLinks, may, options, render, ROLE_NAMES, app, segments, stamp, toast, toList, url, loadMe } from './core.js';
 import { WEEKDAYS } from './schedule.js';
 import { THEMES } from './account.js';
 import { facts } from './job.js';
@@ -211,6 +211,7 @@ async function users(view, show) {
   let items = [];
   const load = async () => {
     ({ items } = await get('/api/users'));
+    loadMe().catch(() => {}); // eigener Name in der Seitenleiste
     show(card('Benutzer', html`<div class="scroll"><table class="table-wide"><thead><tr><th>Benutzername</th><th>Name</th><th>Rolle</th><th>Status</th><th></th></tr></thead>
       <tbody>${items.map((u) => html`<tr><th scope="row">${u.username}</th><td>${u.name}</td><td>${ROLE_NAMES[u.role] ?? u.role}</td><td>${u.disabled ? 'gesperrt' : 'aktiv'}</td><td><div class="buttons">
         <button class="small" data-do="edit" data-name="${u.username}">Bearbeiten</button>

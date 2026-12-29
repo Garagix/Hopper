@@ -1,10 +1,10 @@
 // Tagesplan: Balkenlänge = Laufzeit. Laufende Balken wachsen mit der Uhr, gestrichelt ist die übliche Dauer.
-import { clock, duration, html, isDone, jobLink, kind, runHref, when, word } from './core.js';
+import { $, clock, duration, html, isDone, jobLink, kind, runHref, when, word } from './core.js';
 
 const HOUR = 3_600_000;
 
 /** So viel Prozent der Zeile braucht „seit 12 min“ neben einem Balken: 82 px, mindestens 620 px ist die Zeile breit. */
-const labelWidth = () => 8200 / Math.max(620, window.innerWidth - 560);
+const labelWidth = () => 8200 / Math.max(620, window.innerWidth - $('.side').offsetWidth - 346);
 
 /** Anfang des Fensters: volle Stunde, bei 6 Stunden liegt „jetzt“ in der Mitte. */
 export function windowStart(now, hours) {

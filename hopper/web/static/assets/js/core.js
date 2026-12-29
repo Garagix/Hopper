@@ -1,6 +1,6 @@
 // Grundlagen für alle Seiten: HTML erzeugen, API aufrufen, Live-Verbindung, Dialoge, Texte formatieren.
 
-export const app = { me: null, tz: 'Europe/Berlin' };
+export const app = { me: null, tz: 'Europe/Berlin', meChanged: null };
 
 // --- HTML -------------------------------------------------------------------------------------
 
@@ -79,6 +79,13 @@ export async function api(method, path, body) {
 export const get = (path) => api('GET', path);
 export const url = (parts, ...values) => parts.reduce((text, part, i) => text + encodeURIComponent(values[i - 1]) + part);
 
+/** Lädt den angemeldeten Benutzer und meldet Änderungen an die Seitenleiste. */
+export async function loadMe() {
+  const before = app.me;
+  app.me = await get('/api/me');
+  if (before && JSON.stringify(before.user) !== JSON.stringify(app.me.user)) app.meChanged?.();
+}
+
 const ROLES = ['viewer', 'operator', 'admin'];
 export const ROLE_NAMES = { viewer: 'Leser', operator: 'Bediener', admin: 'Admin' };
 export const may = (role) => ROLES.indexOf(app.me.user.role) >= ROLES.indexOf(role);
@@ -156,8 +163,6 @@ export function connect() {
   const source = new EventSource('/api/live');
   const mark = async (on) => {
     live.on = on;
-    // Der Grund kann auch eine abgelaufene Anmeldung sein. api() führt dann zur Anmeldeseite.
-    if (!on) await get('/api/me').catch(() => {});
     showState();
   };
   source.addEventListener('pode.open', () => mark(true));
@@ -165,15 +170,43 @@ export function connect() {
   for (const type of ['runs', 'jobs']) {
     source.addEventListener(type, (event) => live.listeners.forEach((fn) => fn(type, JSON.parse(event.data))));
   }
+  live.listeners.add(countSoon);
   setInterval(showState, 30_000);
 }
 
+// Zahlen in der Navigation: höchstens alle 5 Sekunden, denn ein laufendes Log klingelt jede Sekunde
+let countTimer;
+let counted = 0;
+function countSoon() {
+  countTimer ??= setTimeout(showCounts, Math.max(counted + 5000 - Date.now(), 200));
+}
+async function showCounts() {
+  clearTimeout(countTimer);
+  countTimer = null;
+  counted = Date.now();
+  const data = await get('/api/dashboard?scope=all').catch(() => null);
+  if (!data) return;
+  const put = (id, n, text) => {
+    const el = $(id);
+    el.hidden = !n;
+    el.textContent = n;
+    el.title = text;
+    el.setAttribute('aria-label', text);
+  };
+  put('#count-failed', data.redJobs.length, `${count(data.redJobs.length, 'Job', 'Jobs')} mit offenem Fehler`);
+  put('#count-running', data.running.length, count(data.running.length, 'laufender Lauf', 'laufende Läufe'));
+}
+
 async function showState() {
+  loadMe().catch(() => {}); // auch eine abgelaufene Anmeldung: api() führt dann zur Anmeldeseite
+  showCounts();
   let planner = false;
   try { planner = (await (await fetch('/api/health')).json()).ok; } catch { /* Server nicht erreichbar */ }
   const el = $('#live');
+  const [short, long] = !live.on ? ['Offline', 'Keine Verbindung zum Server'] : planner ? ['Live', 'Live-Verbindung steht, der Planer läuft'] : ['Planer steht', 'Der Planer steht, Zeitpläne starten nicht'];
   el.className = live.on && planner ? 'on' : 'off';
-  el.textContent = !live.on ? 'Keine Verbindung' : planner ? 'Live, Planer läuft' : 'Planer steht';
+  el.textContent = short;
+  el.title = long;
 }
 
 /** Eine geöffnete Seite. Nach dem Verlassen zeichnet sie nichts mehr und bekommt keine Ereignisse. */

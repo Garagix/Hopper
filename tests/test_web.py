@@ -112,6 +112,14 @@ def test_session_ends_with_logout_password_change_and_deletion(web, env, chef):
     assert chef.cookies["hopper_session"] not in str([tuple(r) for r in env.store.db.execute("SELECT * FROM session")])
 
 
+def test_new_name_shows_at_once_but_new_role_after_login(web, chef):
+    reader = login(web, "leser")
+    assert chef.put("/api/users/LESER", json={"name": "Lea", "role": "operator"}).status_code == 200
+    user = reader.get("/api/me").json()["user"]
+    assert (user["name"], user["role"]) == ("Lea", "viewer")
+    assert login(web, "leser").get("/api/me").json()["user"]["role"] == "operator"
+
+
 def test_session_expires(web, env, chef):
     env.store.db.execute("UPDATE session SET expires_at = ?", (now_ms() - 1,))
     assert chef.get("/api/me").status_code == 401
