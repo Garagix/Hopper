@@ -73,7 +73,8 @@ input, select, textarea {
   width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: 8px; background: var(--field); color: var(--ink);
   font: 400 15px Inter, "Segoe UI", sans-serif;
 }
-textarea { min-height: 90px; padding: 10px 12px; font: 13px/1.6 var(--mono); resize: vertical; }
+select { padding: 0 8px; } /* Browser rücken den Text in Auswahlfeldern selbst um 4 px ein */
+textarea { min-height: 90px; padding: 10px 12px; line-height: 1.5; resize: vertical; }
 input[type="checkbox"], input[type="radio"] { width: 17px; min-height: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--acc); }
 label.check > span { min-width: 0; overflow-wrap: anywhere; }
 label.check { flex-direction: row; align-items: center; gap: 9px; min-height: 32px; font-size: 14px; font-weight: 500; color: var(--ink); }

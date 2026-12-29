@@ -106,7 +106,7 @@ function connectionFields(kind, saved, auth) {
       ${k.database && html`<label>${k.database[0]}<input name="database" value="${old.database}" placeholder="${k.database[1]}"></label>`}</div>`}
     <label>Anmeldung<select name="auth">${options(k.auth, chosen)}</select></label><div id="login">${loginFields(chosen, old)}</div>
     ${kind === 'sqlserver' && tick('trust', 'Server-Zertifikat ohne Prüfung vertrauen', old.trustServerCertificate ?? true)}
-    ${k.server && html`<label>Weitere Optionen<input name="options" class="mono" value="${old.options}" placeholder="${k.options ?? 'Schlüssel=Wert;Schlüssel=Wert'}"></label>`}`;
+    ${k.server && html`<label>Weitere Optionen<input name="options" value="${old.options}" placeholder="${k.options ?? 'Schlüssel=Wert;Schlüssel=Wert'}"></label>`}`;
 }
 
 function loginFields(auth, old) {
@@ -255,7 +255,7 @@ async function hop(view, show) {
   const open = async (project) => {
     if (await dialog({
       title: project ? `Ordner von ${project.name} ändern` : 'Projekt in Hop anmelden',
-      body: html`${!project && html`<label>Projektname<input name="name" placeholder="vertrieb"></label>`}<label>Ordner auf diesem Server<input name="home" class="mono" value="${project?.home}" placeholder="D:\\hop-projekte\\vertrieb"><span class="hint">Den Ordner muss es schon geben.</span></label>`,
+      body: html`${!project && html`<label>Projektname<input name="name" placeholder="vertrieb"></label>`}<label>Ordner auf diesem Server<input name="home" value="${project?.home}" placeholder="D:\\hop-projekte\\vertrieb"><span class="hint">Den Ordner muss es schon geben.</span></label>`,
       submit: ({ elements: f }) => (project ? api('PUT', url`/api/hop/projects/${project.name}`, { name: project.name, home: f.home.value.trim() })
         : api('POST', '/api/hop/projects', { name: f.name.value.trim(), home: f.home.value.trim() })),
     })) { toast('Gespeichert.'); await load(); }
@@ -297,8 +297,8 @@ async function settings(view, show) {
         <label>Farben<select name="defaultTheme">${options(THEMES, s.ui.defaultTheme)}</select><span class="hint">Für alle, die nichts Eigenes gewählt haben</span></label></div><button class="primary">Speichern</button></form>`)}
       ${card('Zeitgrenzen für alle Jobs', html`<form data-form="limits"><div class="fields">${LIMITS.map(([k, t, hint]) => html`<label>${t}<input name="${k}" type="number" min="0" step="${k === 'unusualFactor' ? '0.1' : '1'}" value="${s.limits[k]}">${hint && html`<span class="hint">${hint}</span>`}</label>`)}</div><button class="primary">Speichern</button></form>`)}
       ${card('Apache Hop', html`<form data-form="hop"><div class="fields">
-        <label>Installationsordner<input name="home" class="mono" value="${s.hop.home}">${resolved(s.hop.home, r.hop.home)}<span class="hint">Ordner mit hop-run.bat</span></label><label>Java-Optionen<input name="javaOptions" class="mono" value="${s.hop.javaOptions}"></label>
-        <label>Java-Ordner<input name="javaHome" class="mono" value="${s.hop.javaHome}" placeholder="JAVA_HOME">${resolved(s.hop.javaHome, r.hop.javaHome)}</label><label>Konfigurationsordner<input name="configFolder" class="mono" value="${s.hop.configFolder}" placeholder="Standard von Hop">${resolved(s.hop.configFolder, r.hop.configFolder)}</label></div><button class="primary">Speichern</button></form>`)}
+        <label>Installationsordner<input name="home" value="${s.hop.home}">${resolved(s.hop.home, r.hop.home)}<span class="hint">Ordner mit hop-run.bat</span></label><label>Java-Optionen<input name="javaOptions" value="${s.hop.javaOptions}"></label>
+        <label>Java-Ordner<input name="javaHome" value="${s.hop.javaHome}" placeholder="JAVA_HOME">${resolved(s.hop.javaHome, r.hop.javaHome)}</label><label>Konfigurationsordner<input name="configFolder" value="${s.hop.configFolder}" placeholder="Standard von Hop">${resolved(s.hop.configFolder, r.hop.configFolder)}</label></div><button class="primary">Speichern</button></form>`)}
       ${card('Nur in config/settings.json änderbar', facts([['Adresse', `${s.server.address}:${s.server.port}`], ['Datenordner', html`<code>${s.dataFolder}</code>`], ['Job-Ordner', html`<code>${s.jobsFolder}</code>`]]))}`);
   };
   onSubmit(view, {

@@ -270,7 +270,7 @@ const httpFields = (s, { connections }) => html`<div class="fields">
 
 const sqlFields = (s, { connections }) => html`<div class="fields">
     <label>Verbindung<select data-field="connection">${options([['', 'Verbindung wählen'], ...connectionNames(connections, s, false)], s.connection)}</select><span class="hint">Verbindungen legst du unter Administration an.</span></label>
-    <label>Prozedur<input class="mono" data-field="procedure" value="${s.procedure}" placeholder="dbo.usp_Tagesladung"><span class="hint">Ein Rückgabewert ungleich 0 gilt als Fehler.</span></label></div>
+    <label>Prozedur<input data-field="procedure" value="${s.procedure}" placeholder="dbo.usp_Tagesladung"><span class="hint">Ein Rückgabewert ungleich 0 gilt als Fehler.</span></label></div>
   ${pairs('parameters', 'Parameter der Prozedur', s.parameters)}
   <p class="hint">SQL Server, Oracle und PostgreSQL ordnen nach dem Namen zu, MySQL und ODBC nach der Reihenfolge.</p>`;
 
@@ -317,7 +317,7 @@ function page(job, name, { jobs, hop, notify, owners }) {
     ${card('Wann soll der Job starten?', html`<h3>Nach Zeitplan</h3><div id="plan">
       <div class="seg" role="group" aria-label="Art des Zeitplans">${PLAN_KINDS.map(([v, t]) => html`<button type="button" data-do="plan" data-value="${v}">${t}</button>`)}</div>
       <div class="inset" data-plan="once daily weekly monthly cron">
-        <div class="fields" data-plan="cron"><label>Cron-Ausdruck<input name="cron" class="mono" value="${job.cron}" placeholder="Minute Stunde Tag Monat Wochentag"></label><label>Vorlage<select name="example">${options(CRON_EXAMPLES, '')}</select></label></div>
+        <div class="fields" data-plan="cron"><label>Cron-Ausdruck<input name="cron" value="${job.cron}" placeholder="Minute Stunde Tag Monat Wochentag"></label><label>Vorlage<select name="example">${options(CRON_EXAMPLES, '')}</select></label></div>
         <div class="fields narrow" data-plan="once daily weekly monthly">
           <label data-plan="once">Datum<input type="date" name="date" value="${s.date}"></label><label>Uhrzeit<input type="time" name="time" value="${s.time}"></label>
           <label data-plan="daily">Alle … Tage<input type="number" name="everyDays" min="1" max="365" value="${s.everyDays}"><span class="hint">Ab 2 gezählt ab „Gilt ab“</span></label>
