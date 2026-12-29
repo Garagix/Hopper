@@ -28,12 +28,11 @@ export function planCard(data, start, hours, now, showAll) {
   const step = hours > 6 ? 2 : 1;
   return {
     idle: idle.length,
-    body: html`<div class="scroll"><div class="plan">
+    body: !rows.length ? html`<p class="mut plan-empty">In diesem Zeitraum läuft nichts.</p>` : html`<div class="scroll"><div class="plan">
       <div class="plan-axis" aria-hidden="true"><div class="plan-name"></div><div class="plan-lane">
         ${hourMarks.map((t, i) => i % step === 0 && html`<span class="plan-hour" data-style="left:${x(t)}%">${clock(t)}</span>`)}${lines}</div></div>
       ${rows.map((item) => html`<div class="plan-row"><div class="plan-name" title="${item.job}">${jobLink(item.job)}</div>
         <div class="plan-lane">${lines}${item.bars.length ? item.bars.map(drawBar) : html`<span class="plan-text mut" data-style="left:10px">${note(item)}</span>`}</div></div>`)}
-      ${!rows.length && html`<p class="mut">In diesem Zeitraum läuft nichts.</p>`}
       ${now >= start && now <= end && html`<div class="plan-now" aria-hidden="true"><i data-style="left:${x(now)}%"></i><b data-style="left:${x(now)}%">Jetzt ${clock(now)}</b></div>`}
     </div></div>`,
   };

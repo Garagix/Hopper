@@ -75,6 +75,7 @@ input, select, textarea {
 }
 textarea { min-height: 90px; padding: 10px 12px; font: 13px/1.6 var(--mono); resize: vertical; }
 input[type="checkbox"], input[type="radio"] { width: 17px; min-height: 17px; height: 17px; margin: 0; flex: none; accent-color: var(--acc); }
+label.check > span { min-width: 0; overflow-wrap: anywhere; }
 label.check { flex-direction: row; align-items: center; gap: 9px; min-height: 32px; font-size: 14px; font-weight: 500; color: var(--ink); }
 fieldset { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; color: var(--mut); }
@@ -149,6 +150,15 @@ dialog .fields { margin-bottom: 0; }
 #toast { position: fixed; right: 24px; bottom: 24px; max-width: min(480px, calc(100vw - 48px)); padding: 13px 18px; border-radius: 10px; background: var(--side); color: #fff; font-weight: 500; white-space: pre-line; box-shadow: 0 8px 30px rgb(10 16 24 / 30%); z-index: 9; }
 #toast.bad { background: #a31c24; }
 
+/* --- Symbole --- */
+.icon { flex: none; width: 19px; height: 19px; fill: currentColor; }
+.with-icon { display: flex; align-items: flex-start; gap: 7px; }
+.with-icon > span { min-width: 0; }
+.with-icon > .icon, .with-icon > .step-icon { height: 1.45em; }
+.with-icon > .icon, .step-icon .icon { color: var(--mut); }
+.step-icon { display: inline-flex; align-items: center; flex: none; }
+button > .icon { margin-right: 8px; }
+
 /* --- Status --- */
 .chip { display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 99px; font-weight: 600; font-size: 13px; line-height: 1.45; letter-spacing: 0; white-space: nowrap; background: var(--off-bg); color: var(--mut); }
 .chip.ok { background: var(--ok-bg); color: var(--ok); }
@@ -216,8 +226,10 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .plan-hour { transform: translateX(-50%); }
 .plan-bar { top: 9px; height: 22px; min-width: 3px; border-radius: 4px; }
 .plan-bar.frame { background: var(--card); }
-.plan-text { top: 10px; padding-right: 3px; background: var(--card); font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+/* Ein Text liegt über der Jetzt-Linie, sonst ginge sie mitten durch die Wörter */
+.plan-text { z-index: 1; top: 10px; padding-right: 3px; background: var(--card); font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
 .plan-text.mut { font-weight: 400; }
+.plan-empty { margin: 4px 0; padding: 26px 16px; border: 1px dashed var(--edge); border-radius: 10px; text-align: center; }
 .plan-now { position: absolute; left: var(--names); right: 24px; top: 28px; bottom: 28px; pointer-events: none; }
 .plan-now > * { position: absolute; }
 .plan-now i { top: 0; bottom: 0; width: 2px; background: var(--ink); }
@@ -227,6 +239,7 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .grid { min-width: 640px; display: flex; flex-direction: column; gap: 6px; }
 .grid-row { display: flex; align-items: center; font-size: 13px; color: var(--mut); }
 .grid-row > :first-child { flex: 0 0 190px; padding-right: 12px; font-size: 14px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-row > .with-icon > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .grid-row > :not(:first-child) { flex: 1 1 0; max-width: 90px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; text-decoration: none; color: inherit; }
 .grid-bars { height: 92px; align-items: stretch; }
 .grid-bars > :first-child { align-self: flex-end; }
@@ -246,7 +259,7 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .steps li { padding: 12px 14px; border-radius: 9px; overflow-wrap: anywhere; }
 .steps li.bad { background: var(--bad-bg); }
 .steps li.run { background: var(--run-bg); }
-.steps button.plain { text-align: left; white-space: normal; font-weight: 600; text-decoration: none; }
+.steps button.plain { align-items: flex-start; justify-content: flex-start; gap: 8px; text-align: left; white-space: normal; font-weight: 600; text-decoration: none; }
 .steps button.plain:hover { text-decoration: underline; background: none; }
 .log-tools { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
 .log-tools input[type="search"] { width: 200px; }

@@ -1,8 +1,9 @@
 // Ein Lauf: Fehlerursache oben, Schritte links, Log rechts.
-import { $, card, chip, clock, count, duration, elapsed, capital, get, head, html, isDone, jobLink, kind, may, plainLine, render, runHref, STATUS, toLines, trigger, url, when } from './core.js';
+import { $, breakable, card, chip, clock, count, duration, elapsed, capital, get, head, html, isDone, jobLink, kind, may, plainLine, render, runHref, STATUS, toLines, trigger, url, when } from './core.js';
 import { deleteRuns, repeatRun, stopRun } from './actions.js';
 import { facts } from './job.js';
 import { LogView } from './log.js';
+import { stepIcon } from './icons.js';
 
 export default async function run(view, id, query) {
   let data = null;
@@ -63,7 +64,7 @@ function top(r) {
   const failed = failedStep(r);
   const time = r.startedAt ? `${when(r.startedAt)}${r.endedAt ? ` bis ${clock(r.endedAt)}` : ''}, ${duration(elapsed(r))}` : `eingereiht ${when(r.queuedAt)}`;
   const causes = [...new Set(r.errorLines.map(plainLine))].slice(0, 3);
-  return html`${head(html`${r.job} ${chip(r.status)}`, `${capital(time)}, Auslöser: ${trigger(r)}`, html`
+  return html`${head(html`${breakable(r.job)} ${chip(r.status)}`, `${capital(time)}, Auslöser: ${trigger(r)}`, html`
       ${may('operator') && (done ? html`${failed > 0 && html`<button class="primary" data-do="repeat" data-value="${failed}">Ab Schritt ${failed + 1} wiederholen</button>`}
         <button data-do="repeat" data-value="0">${failed > 0 ? 'Alles neu starten' : 'Erneut starten'}</button>` : html`<button class="danger" data-do="stop">Abbrechen</button>`)}
       ${may('admin') && done && html`<button class="danger" data-do="remove">Löschen</button>`}`,
@@ -75,11 +76,12 @@ function top(r) {
 }
 
 function side(r) {
+  const types = r.jobSnapshot?.steps ?? [];
   const causes = r.errorLines.length > 0;
   return html`${card('Schritte', html`<ol class="steps">${r.steps.map((s, i) => {
     const took = s.startedAt ? (s.endedAt || Date.now()) - s.startedAt : 0;
     const notes = [STATUS[s.status][0], took > 0 && duration(took), s.attempts > 1 && count(s.attempts, 'Versuch', 'Versuche'), s.exitCode > 0 && `Exit-Code ${s.exitCode}`];
-    return html`<li class="${kind(s.status)}"><button class="plain" data-do="step" data-value="${i}" title="Im Log zeigen">${i + 1}. ${s.file}</button>
+    return html`<li class="${kind(s.status)}"><button class="plain" data-do="step" data-value="${i}" title="Im Log zeigen">${stepIcon(types[i]?.type)}<span>${i + 1}. ${s.file}</span></button>
       <div class="small text-${kind(s.status)}">${notes.filter(Boolean).join(', ')}</div></li>`;
   })}</ol>`)}
     ${card('Einzelheiten', facts([

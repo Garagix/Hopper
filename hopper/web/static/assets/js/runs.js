@@ -1,6 +1,7 @@
 // Alle Läufe, neueste zuerst, nach Tagen gruppiert.
-import { card, capital, chip, count, clock, day, duration, elapsed, get, head, html, isDone, isoDay, longDay, may, options, runHref, segments, trigger } from './core.js';
+import { breakable, card, capital, chip, count, clock, day, duration, elapsed, get, head, html, isDone, isoDay, longDay, may, options, runHref, segments, trigger } from './core.js';
 import { deleteRuns } from './actions.js';
+import { icon } from './icons.js';
 
 const LIMIT = 500;
 const FILTERS = {
@@ -62,8 +63,8 @@ export const runTable = (list, withJob = true) => html`<div class="scroll"><tabl
   <tbody>${list.map((r) => {
     const took = elapsed(r);
     const extra = [!isDone(r) && r.expectedMs && took > r.expectedMs && 'länger als üblich', r.attempt > 1 && count(r.attempt, 'Versuch', 'Versuche')].filter(Boolean);
-    return html`<tr><th scope="row"><a href="${runHref(r.id)}">${withJob ? r.job : capital(day(r.queuedAt))}</a></th><td>${chip(r.status)}</td>
+    return html`<tr><th scope="row"><a href="${runHref(r.id)}">${withJob ? breakable(r.job) : capital(day(r.queuedAt))}</a></th><td>${chip(r.status)}</td>
       <td title="Eingereiht ${clock(r.queuedAt)}">${r.startedAt ? clock(r.startedAt) : '–'}</td>
       <td>${[took > 0 ? duration(took) : '–', ...extra].join(', ')}${r.waitReason && r.status === 'queued' && html`<div class="sub">${r.waitReason}</div>`}</td>
-      <td>${trigger(r)}</td></tr>`;
+      <td><div class="with-icon">${icon(r.trigger)}<span>${trigger(r)}</span></div></td></tr>`;
   })}</tbody></table></div>`;

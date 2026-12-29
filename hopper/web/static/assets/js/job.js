@@ -1,10 +1,10 @@
 // Ein Job: letzte Läufe als Raster, Zeitplan und Verlauf der Änderungen.
-import { api, attempt, capital, card, clock, confirm, count, day, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
+import { api, attempt, breakable, capital, card, clock, confirm, count, day, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
 import { days, describe, localStamp } from './schedule.js';
 import { setEnabled, startJob } from './actions.js';
 import { runTable } from './runs.js';
+import { stepIcon, stepType } from './icons.js';
 
-export const STEP_TYPES = { hop: 'Hop', http: 'API', sql: 'Datenbank' };
 const ON_ERROR = { continue: 'bei Fehler weiter', ignore: 'Fehler wird ignoriert' };
 const TABS = [['runs', 'Läufe'], ['plan', 'Zeitplan'], ['history', 'Verlauf der Änderungen']];
 
@@ -53,7 +53,7 @@ export default async function job(view, name) {
 function page(d, tab) {
   const { job } = d;
   return html`
-    ${head(html`${job.name}${!job.enabled && html` <span class="chip">pausiert</span>`}`,
+    ${head(html`${breakable(job.name)}${!job.enabled && html` <span class="chip">pausiert</span>`}`,
       [job.description, job.project && `Hop-Projekt ${job.project}`].filter(Boolean).join(', '), html`
       ${may('admin') && html`<a class="button" href="#/jobs/${encodeURIComponent(job.name)}/bearbeiten">Bearbeiten</a>`}
       ${may('operator') && html`<button data-do="toggle">${job.enabled ? 'Pausieren' : 'Aktivieren'}</button>
@@ -85,7 +85,7 @@ function grid(job, runs) {
   return html`<div class="scroll"><div class="grid">
     <div class="grid-row grid-bars"><span class="mut">Dauer</span>${runs.map((r) => html`<a href="${runHref(r.id)}" title="${when(r.startedAt)}, ${word(r.status)}">${duration(elapsed(r))}
       <i class="fill-${kind(r.status)}" data-style="height:${Math.round((56 * elapsed(r)) / longest)}px"></i></a>`)}</div>
-    ${labels.map((label, i) => html`<div class="grid-row"><span title="${label}">${i + 1}. ${label}</span>${runs.map((r) => {
+    ${labels.map((label, i) => html`<div class="grid-row"><span class="with-icon" title="${label}">${stepIcon(typeOf(label, job.steps[i]))}<span>${i + 1}. ${label}</span></span>${runs.map((r) => {
       const status = r.steps[i]?.status;
       return html`<a href="${runHref(r.id)}" aria-label="${when(r.startedAt)}, Schritt ${i + 1}: ${status ? word(status) : 'gab es nicht'}">
         ${status && html`<span class="cell fill-${kind(status)}">${kind(status) === 'bad' && '×'}</span>`}</a>`;
@@ -93,12 +93,18 @@ function grid(job, runs) {
     <div class="grid-row"><span class="mut">Start</span>${runs.map((r, i) => html`<span>${sameDay(r, i) ? clock(r.startedAt) : day(r.startedAt, undefined)}</span>`)}</div></div></div>`;
 }
 
+/** Art eines früheren Schritts: Der Job kann seither anders aussehen, dann verrät es höchstens die Beschriftung. */
+function typeOf(label, now) {
+  if (now && (now.name === label || label.endsWith(now.file || now.url || now.procedure))) return now.type;
+  return label.startsWith('API ') ? 'http' : label.startsWith('DB ') ? 'sql' : /\.h(wf|pl)$/.test(label) ? 'hop' : '';
+}
+
 function step(s, i) {
   const file = s.type === 'http' ? `${s.method} ${s.url}` : s.type === 'sql' ? s.procedure : s.file;
   const notes = [ON_ERROR[s.onError], s.connection && `Verbindung ${s.connection}`, s.project && `Projekt ${s.project}`, s.environment && `Environment ${s.environment}`,
     s.runConfig, toLines(s.parameters).replaceAll('\n', ', ')].filter(Boolean).join(', ');
   return html`<li><span class="number">${i + 1}</span><div class="grow">${s.name && html`<b>${s.name}</b>`}<div class="${s.name && 'mut small'} mono">${file}</div>
-    ${notes && html`<div class="mut small">${notes}</div>`}</div><span class="mut small">${STEP_TYPES[s.type] ?? s.type}</span></li>`;
+    ${notes && html`<div class="mut small">${notes}</div>`}</div><span class="mut small">${stepType(s.type)}</span></li>`;
 }
 
 export const facts = (items) => html`<dl class="facts">${items.filter(([, v]) => v).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
