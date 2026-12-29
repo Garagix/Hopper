@@ -28,7 +28,8 @@ LOGIN_FAILED = "/login?fehler=1"
 class Sessions:
     """Sitzungen in der Datenbank: Ein Neustart des Servers meldet niemanden ab.
 
-    Name und Rolle sind eine Kopie von der Anmeldung. Eine neue Rolle gilt also erst nach neuer Anmeldung.
+    Name und Rolle sind eine Kopie von der Anmeldung. Ein neuer Name gilt sofort, eine neue Rolle wie im alten
+    Tool erst nach neuer Anmeldung.
     """
 
     def __init__(self, store: Store, hours: float) -> None:
@@ -59,7 +60,12 @@ class Sessions:
         self.store.db.execute("DELETE FROM session WHERE id = ?", (_key(token),))
 
     def end_all(self, username: str, keep: str = "") -> None:
-        self.store.db.execute("DELETE FROM session WHERE username = ? AND id <> ?", (username, _key(keep)))
+        self.store.db.execute(
+            "DELETE FROM session WHERE username = ? COLLATE NOCASE AND id <> ?", (username, _key(keep))
+        )
+
+    def rename(self, username: str, name: str) -> None:
+        self.store.db.execute("UPDATE session SET name = ? WHERE username = ? COLLATE NOCASE", (name, username))
 
 
 def _key(token: str) -> str:

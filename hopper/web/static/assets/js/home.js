@@ -38,6 +38,8 @@ export default async function home(view) {
   };
   await view.refresh(load);
   view.every(10_000, draw); // Balken und Dauer wachsen mit der Uhr
+  window.addEventListener('resize', draw); // andere Breite, andere Beschriftung im Tagesplan
+  view.closers.push(() => window.removeEventListener('resize', draw));
 }
 
 function page(d, plan, state) {

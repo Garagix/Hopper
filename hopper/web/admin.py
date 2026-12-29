@@ -216,6 +216,8 @@ def save_user(username: str, user: Admin, ctx: Ctx, body: Body) -> dict[str, boo
     )
     if (disabled or password) and username.lower() != user.username.lower():
         Sessions(ctx.store, 0).end_all(username)
+    else:
+        Sessions(ctx.store, 0).rename(username, str(body.get("name") or "") or username)
     ctx.audit(user, "benutzer-gespeichert", target=username, text=str(body.get("role")))
     return {"ok": True}
 
