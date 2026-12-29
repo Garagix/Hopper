@@ -1,0 +1,17 @@
+{
+  "timeZone": "Europe/Berlin",
+  "dataFolder": "data",
+  "jobsFolder": "jobs",
+  "maxParallelRuns": 3,
+  "retentionDays": 90,
+  "limits": {
+    "maxRunMinutes": 240,
+    "maxWaitMinutes": 120
+  },
+  "hop": {
+    "home": "%HOP_HOME%",
+    "javaHome": "",
+    "javaOptions": "-Xmx2048m"
+  },
+  "driveMappings": {}
+}

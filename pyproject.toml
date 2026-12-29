@@ -1,0 +1,38 @@
+[project]
+name = "hopper"
+version = "0.1.0"
+description = "Orchestrierung für Apache Hop: Zeitpläne, Folgejobs, Wiederholung, Warteschlange"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "psutil>=7.2",
+    # Windows bringt keine Zeitzonen-Daten mit
+    "tzdata>=2026.1; sys_platform == 'win32'",
+]
+
+[project.scripts]
+hopper = "hopper.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["hopper"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]  # Zeilenlänge regelt der Formatierer, lange Meldungstexte bleiben ganz
