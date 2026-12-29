@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Schritt 4 von 4 läuft. Fertig sind Kern, Weboberfläche, Meldungen, API- und DB-Schritte, Windows-Dienst und HTTPS. Es fehlt noch die Hilfe für den Umzug.
+**Stand:** Alle geplanten Teile sind fertig: Kern, Weboberfläche, Meldungen, API- und DB-Schritte, Windows-Dienst, HTTPS und der Umzug vom alten Tool.
 
 ![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
@@ -74,6 +74,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper laeufe [Job]` | letzte Läufe |
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
+| `hopper umzug <alter Ordner> [Job …]` | Jobs vom alten Tool übernehmen, siehe unten |
 | `hopper dienst einrichten\|status\|entfernen` | Windows-Dienst, siehe unten |
 | `hopper https antrag\|zertifikat\|selbst\|status\|aus` | HTTPS, siehe unten |
 | `hopper benutzer <Name> --rolle leser\|bediener\|admin` | Benutzer anlegen oder Passwort neu setzen |
@@ -170,6 +171,45 @@ Wichtige Ereignisse stehen zusätzlich im Windows-Protokoll „Anwendung“, dam
 | 3003 | Warnung | Selbstprüfung beim Start hat Fehler gefunden |
 | 3004 | Warnung | HTTPS-Zertifikat läuft in weniger als 21 Tagen ab |
 | 3005 | Fehler | Hopper ist nicht gestartet |
+
+## Umzug vom alten Tool
+
+Beide Tools laufen eine Zeit lang nebeneinander, und die Jobs ziehen in kleinen Gruppen um. Wie bei einem Büroumzug: Abteilung für Abteilung, und jeder Schreibtisch steht immer nur an einem Ort.
+
+```mermaid
+flowchart LR
+    A[1 Einstellungen<br/>übernehmen] --> B[2 Dienst auf<br/>Port 8081 starten]
+    B --> C[3 Eine Gruppe<br/>umziehen]
+    C --> D{4 Einige Tage<br/>gut gelaufen?}
+    D -->|ja, nächste Gruppe| C
+    D -->|nein| E[zurück ins<br/>alte Tool]
+    D -->|ja, alle fertig| F[5 Altes Tool<br/>abschalten]
+```
+
+```powershell
+# HOPPER_ROOT wie beim Dienst setzen. Im Beispiel liegt das alte Tool in C:\hop-orchestrator
+
+# 1 Einstellungen, Benutzer, Passwörter und Verbindungen kopieren
+hopper umzug C:\hop-orchestrator --einstellungen --port 8081
+
+# 2 Dienst einrichten und starten, dann Administration, Betrieb ansehen
+hopper dienst einrichten --konto 'DOMÄNE\svc-hopper'
+Start-Service Hopper
+
+# 3 Überblick mit Gruppen, dann eine Gruppe umziehen
+hopper umzug C:\hop-orchestrator
+hopper umzug C:\hop-orchestrator job_a job_b
+
+# Falls etwas nicht passt
+hopper umzug C:\hop-orchestrator job_a job_b --zurueck
+```
+
+- **Nie doppelt:** Der Umzug pausiert einen Job zuerst im alten Tool und legt ihn dann in Hopper an. Die Datei im alten Tool bleibt, ihre Beschreibung beginnt mit „[umgezogen nach Hopper]“. Bitte dort nicht wieder einschalten.
+- **Gruppen:** Folgejobs und Sperrgruppen wirken nur innerhalb eines Tools. Was so verbunden ist, zieht gemeinsam um.
+- **Prüfung vorher:** Hopper lehnt den Umzug ab, wenn ein Job gerade läuft, in weniger als 3 Minuten startet oder in Hopper einen Fehler hätte.
+- **Webhooks:** Die Schlüssel ziehen mit um, Aufrufer müssen nur die Adresse ändern.
+- **Läufe von früher** bleiben im alten Tool. Die übliche Dauer lernt Hopper neu, die Warnung „ungewöhnlich lange“ kommt deshalb erst nach 5 erfolgreichen Läufen.
+- **Zum Schluss:** Dienst des alten Tools stoppen und auf „Deaktiviert“ stellen, Morgen-Zusammenfassung in Hopper einschalten, HTTPS einrichten.
 
 ## Weboberfläche
 
@@ -271,5 +311,6 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tes
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
 | `service.py`, `service_main.py`, `eventlog.py` | Windows-Dienst, Ereignisanzeige |
 | `https.py` | Zertifikate, Umleitung von http |
+| `migrate.py` | Umzug vom alten Tool |
 | `store.py` | SQLite |
 | `runs.py`, `logs.py`, `proc.py`, `drives.py`, `clock.py`, `settings.py`, `cli.py` | Helfer |

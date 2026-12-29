@@ -22,6 +22,7 @@ from .clock import duration_text, now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
 from .logs import decode
+from .migrate import Group, Migration
 from .server import AlreadyRunning, Server, server_running
 from .settings import Settings
 from .store import FINAL, Store
@@ -200,6 +201,55 @@ class Cli:
         print("Abbruch angefordert.")
         return 0
 
+    # --- Umzug vom alten Tool ---
+
+    def migrate(self) -> int:
+        migration = Migration(self.settings, self.args.ordner)
+        if self.args.einstellungen:
+            for hint in migration.copy_settings(self.args.port):
+                print(f"Hinweis: {hint}")
+            print(
+                "Einstellungen, Benutzer, Passwörter und Verbindungen sind übernommen. Das alte Tool ist unverändert."
+            )
+            return 0
+        if self.args.zurueck:
+            jobs = migration.check_back(self.args.job)
+            question, action = "Zurück ins alte Tool", migration.move_back
+        elif self.args.job:
+            jobs, hints = migration.check_move(self.args.job)
+            for hint in hints:
+                print(f"Hinweis: {hint}")
+            question, action = "Umziehen nach Hopper", migration.move
+        else:
+            return self._show_migration(migration)
+        if not jobs:
+            raise CliError("Bitte mindestens einen Job nennen.")
+        print(f"{question}: {', '.join(j.name for j in jobs)}")
+        if not self.args.ja and input("Jetzt umziehen? [j/N] ").strip().lower() not in ("j", "ja"):
+            print("Nichts geändert.")
+            return 0
+        action(jobs)
+        print("Fertig. Beide Tools lesen die Änderung in den nächsten 30 Sekunden ein.")
+        return 0
+
+    def _show_migration(self, migration: Migration) -> int:
+        groups = migration.groups()
+        moved = len(migration.old_jobs()) - sum(len(g.jobs) for g in groups)
+        print(f"{moved} Jobs umgezogen, {sum(len(g.jobs) for g in groups)} noch im alten Tool.")
+        for number, group in enumerate(groups, 1):
+            self._show_group(number, group)
+        if twice := migration.active_twice():
+            print(f"\nACHTUNG, an beiden Stellen aktiv: {', '.join(twice)}. Bitte im alten Tool pausieren.")
+            return 1
+        return 0
+
+    def _show_group(self, number: int, group: Group) -> None:
+        print(f"\nGruppe {number}" + (f": {'; '.join(group.reasons)}" if group.reasons else ""))
+        for job in group.jobs:
+            following = job.timer.next_after(now_ms())[:1] if job.timer and job.enabled and not job.errors else []
+            state = "fehlerhaft" if job.errors else ("aktiv" if job.enabled else "pausiert")
+            print(f"  {job.name:<40} {state:<11} {self.clock(following[0]) if following else '-'}")
+
     # --- HTTPS ---
 
     def https_request(self) -> int:
@@ -309,6 +359,14 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("lauf", help="Lauf-ID oder Jobname (dann der letzte Lauf)")
     p.set_defaults(call=Cli.stop)
 
+    p = commands.add_parser("umzug", help="Jobs vom alten Tool übernehmen, ohne Jobnamen: Überblick")
+    p.add_argument("ordner", type=Path, help="Ordner des alten Tools")
+    p.add_argument("job", nargs="*", help="diese Jobs umziehen")
+    p.add_argument("--zurueck", action="store_true", help="diese Jobs zurück ins alte Tool")
+    p.add_argument("--ja", action="store_true", help="nicht nachfragen")
+    p.add_argument("--einstellungen", action="store_true", help="Einstellungen, Benutzer und Verbindungen übernehmen")
+    p.add_argument("--port", type=int, default=8081, help="Port von Hopper, solange beide laufen (Standard: 8081)")
+    p.set_defaults(call=Cli.migrate)
     p = commands.add_parser("https", help="HTTPS einrichten, wirkt nach einem Neustart von Hopper")
     actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
     p = actions.add_parser("antrag", help="Zertifikat bei der IT beantragen, der Schlüssel bleibt hier")
