@@ -102,7 +102,17 @@ def change_password(request: Request, user: Viewer, ctx: Ctx, body: Body) -> dic
 def dashboard(user: Viewer, ctx: Ctx, scope: str = "") -> dict[str, Any]:
     """Admins sehen alle Jobs, andere nur ihre eigenen. ?scope=all|mine ändert das."""
     mine = scope == "mine" if scope in ("all", "mine") else not user.may("admin")
-    return stats.dashboard(ctx.store, ctx.settings, ctx.jobs, now_ms(), user.username if mine else "")
+    data = stats.dashboard(ctx.store, ctx.settings, ctx.jobs, now_ms(), user.username if mine else "")
+    return data | {"problem": ctx.server.folder.problem}
+
+
+@router.get("/api/plan")
+def plan(user: Viewer, ctx: Ctx, start: int, end: int) -> dict[str, Any]:
+    """Tagesplan zwischen zwei Zeitpunkten (ms), höchstens zwei Tage."""
+    if not 0 < end - start <= 2 * DAY:
+        raise UserError("Der Zeitraum muss zwischen einer Millisekunde und zwei Tagen liegen.")
+    now = now_ms()
+    return {"now": now, "items": stats.day_plan(ctx.store, ctx.settings, ctx.jobs, start, end, now)}
 
 
 @router.get("/api/summary")
@@ -316,15 +326,21 @@ def _run(ctx: Context, run_id: str) -> dict[str, Any]:
 
 @router.get("/api/runs")
 def list_runs(
-    user: Viewer, ctx: Ctx, job: str = "", status: str = "", days: int = 7, limit: int = 300
+    user: Viewer, ctx: Ctx, job: str = "", status: str = "", days: int = 7, limit: int = 300, steps: bool = False
 ) -> dict[str, Any]:
+    """Mit steps=1 stehen die Ergebnisse der Schritte dabei (höchstens 100 Läufe)."""
     where, args = ["queued_at >= ?"], [now_ms() - max(days, 1) * DAY]
     for column, value in (("job", job), ("status", status)):
         if value:
             where.append(f"{column} = ?")
             args.append(value)
     found = ctx.store.run_list(" AND ".join(where), args, min(max(limit, 1), MAX_RUNS))
-    return {"items": [stats.run_json(r) for r in found]}
+    items = [stats.run_json(r) for r in found]
+    if steps:
+        own = ctx.store.steps_of(r["id"] for r in found[:100])
+        for item in items[:100]:
+            item["steps"] = [{"label": s["label"], "status": s["status"]} for s in own[item["id"]]]
+    return {"items": items}
 
 
 @router.get("/api/runs/{run_id}")

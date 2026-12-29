@@ -6,13 +6,38 @@
   <title>Hopper</title>
   <link rel="icon" href="/assets/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/app.css">
+  <script src="/assets/js/theme.js"></script>
+  <script type="module" src="/assets/app.js"></script>
 </head>
-<body>
-  <main>
-    <h1><img src="/assets/logo.svg" alt="" width="32" height="32"> Hopper</h1>
-    <p>Angemeldet als <strong id="user"></strong>. Die Weboberfläche folgt, die API ist fertig.</p>
-    <form method="post" action="/logout"><button type="submit">Abmelden</button></form>
-  </main>
-  <script src="/assets/app.js"></script>
+<body class="shell">
+  <aside class="side">
+    <a class="brand" href="#/"><img src="/assets/logo.svg" alt="" width="34" height="34">Hopper</a>
+    <nav aria-label="Hauptmenü">
+      <!-- Symbole: Phosphor Icons (Fill), MIT-Lizenz, https://phosphoricons.com -->
+      <a href="#/" data-nav="home">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M120,56v48a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40h48A16,16,0,0,1,120,56Zm80-16H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40Zm-96,96H56a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,104,136Zm96,0H152a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V152A16,16,0,0,0,200,136Z"/></svg>Übersicht
+      </a>
+      <a href="#/jobs" data-nav="jobs">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M220,169.09l-92,53.65L36,169.09A8,8,0,0,0,28,182.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,169.09Z"/><path d="M220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09Z"/><path d="M28,86.91l96,56a8,8,0,0,0,8.06,0l96-56a8,8,0,0,0,0-13.82l-96-56a8,8,0,0,0-8.06,0l-96,56a8,8,0,0,0,0,13.82Z"/></svg>Jobs
+      </a>
+      <a href="#/runs" data-nav="runs">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M224,128A96,96,0,0,1,62.11,197.82a8,8,0,1,1,11-11.64A80,80,0,1,0,71.43,71.43C67.9,75,64.58,78.51,61.35,82L77.66,98.34A8,8,0,0,1,72,112H32a8,8,0,0,1-8-8V64a8,8,0,0,1,13.66-5.66L50,70.7c3.22-3.49,6.54-7,10.06-10.55A96,96,0,0,1,224,128ZM128,72a8,8,0,0,0-8,8v48a8,8,0,0,0,3.88,6.86l40,24a8,8,0,1,0,8.24-13.72L136,123.47V80A8,8,0,0,0,128,72Z"/></svg>Läufe
+      </a>
+      <a href="#/flow" data-nav="flow">
+        <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M144,96V80H128a8,8,0,0,0-8,8v80a8,8,0,0,0,8,8h16V160a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16v48a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V192H128a24,24,0,0,1-24-24V136H72v8a16,16,0,0,1-16,16H24A16,16,0,0,1,8,144V112A16,16,0,0,1,24,96H56a16,16,0,0,1,16,16v8h32V88a24,24,0,0,1,24-24h16V48a16,16,0,0,1,16-16h48a16,16,0,0,1,16,16V96a16,16,0,0,1-16,16H160A16,16,0,0,1,144,96Z"/></svg>Ablauf
+      </a>
+      <a href="#/admin" data-nav="admin" hidden>
+        <svg viewBox="0 0 256 256" aria-hidden="true"><path d="M237.94,107.21a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A111.92,111.92,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.63a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21ZM128,168a40,40,0,1,1,40-40A40,40,0,0,1,128,168Z"/></svg>Administration
+      </a>
+    </nav>
+    <div class="side-foot">
+      <span id="live" role="status">Verbinde …</span>
+      <a id="account" href="#/account"></a>
+      <form method="post" action="/logout"><button class="plain">Abmelden</button></form>
+    </div>
+  </aside>
+  <main id="page" tabindex="-1"></main>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" hidden></div>
 </body>
 </html>
