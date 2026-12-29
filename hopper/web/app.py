@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -22,6 +23,10 @@ from .context import ApiError
 
 if TYPE_CHECKING:
     from ..server import Server
+
+# Unter Windows entscheidet sonst die Registry, und mit text/plain startet der Browser keine Skripte
+for suffix, kind in ((".js", "text/javascript"), (".css", "text/css"), (".svg", "image/svg+xml")):
+    mimetypes.add_type(kind, suffix)
 
 STATIC = Path(__file__).with_name("static")
 SECURITY_HEADERS = {
@@ -46,8 +51,8 @@ class HeaderMiddleware:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers.update(SECURITY_HEADERS)
-                if not scope["path"].startswith("/assets/"):
-                    headers.setdefault("Cache-Control", "no-store")
+                # no-cache: Der Browser fragt nach, ob sich die Datei geändert hat, und hat so nie eine alte Oberfläche
+                headers.setdefault("Cache-Control", "no-cache" if scope["path"].startswith("/assets/") else "no-store")
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

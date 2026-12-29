@@ -217,6 +217,15 @@ class Store:
     def steps(self, run_id: str) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.execute("SELECT * FROM step WHERE run_id = ? ORDER BY idx", (run_id,))]
 
+    def steps_of(self, run_ids: Iterable[str]) -> dict[str, list[dict[str, Any]]]:
+        """Schritte mehrerer Läufe auf einmal."""
+        ids = list(run_ids)
+        result: dict[str, list[dict[str, Any]]] = {i: [] for i in ids}
+        sql = f"SELECT * FROM step WHERE run_id IN ({', '.join('?' * len(ids))}) ORDER BY run_id, idx"
+        for row in self.db.execute(sql, ids):
+            result[row["run_id"]].append(dict(row))
+        return result
+
     def runs(self, where: str = "1", args: Iterable[Any] = (), limit: int = -1) -> list[dict[str, Any]]:
         """Läufe, neueste zuerst. where ist fester SQL-Text aus dem Code, Werte immer über args."""
         sql = f"SELECT * FROM run WHERE {where} ORDER BY queued_at DESC, rowid DESC LIMIT ?"

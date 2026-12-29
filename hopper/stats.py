@@ -15,6 +15,7 @@ from .store import ACTIVE, FINAL, Store
 FAILED = ("failed", "lost")
 WEEK = 7 * DAY
 LONG_WAIT = 5 * MINUTE
+MAX_PLANNED = 300  # Starts je Job im Tagesplan, reicht für „alle 5 Minuten“ über einen ganzen Tag
 
 Run = dict[str, Any]
 
@@ -101,6 +102,7 @@ def dashboard(store: Store, settings: Settings, jobs: list[Job], now: int, owner
         state = "ok" if done else ("missed" if job.name in missed_today or now > at else "open")
         deadlines.append({"job": job.name, "deadline": job["deadline"], "at": at, "state": state})
 
+    red = [name for name, status in latest.items() if status in FAILED and name in names]
     following = [{"job": j.name, "at": t} for j in jobs for t in next_starts(j, now, 1)]
     return {
         "scope": "mine" if owner else "all",
@@ -148,13 +150,35 @@ def dashboard(store: Store, settings: Settings, jobs: list[Job], now: int, owner
         "prevWaitMedianMs": before.wait_median,
         "prevDeadlineMisses": sum(m["at"] < since for m in misses),
         # jetzt
-        "redJobs": [name for name, status in latest.items() if status in FAILED and name in names],
+        "maxParallelRuns": settings["maxParallelRuns"],
+        "jobNames": sorted(names),
+        "redJobs": red,
+        "attention": [
+            _attention(store, next(r for r in runs if r["job"] == name and r["status"] in FAILED), name in missed_today)
+            for name in red
+        ],
         "running": [run_json(r) for r in runs if r["status"] in ACTIVE],
         "queued": [run_json(r) for r in runs if r["status"] == "queued"],
         "lastFailed": [run_json(r) for r in this.finished if r["status"] in FAILED][:8],
         "next": sorted(following, key=lambda n: n["at"])[:8],
         "deadlineJobs": sum(bool(j["deadline"]) and j.enabled for j in jobs),
         "deadlinesToday": deadlines,
+    }
+
+
+def _attention(store: Store, run: Run, missed: bool) -> dict[str, Any]:
+    """Was die Übersicht zu einem fehlgeschlagenen Job sagt: welcher Schritt und warum."""
+    full = store.run(run["id"]) or run
+    steps = store.steps(run["id"])
+    failed = next((i for i, s in enumerate(steps) if s["status"] in FAILED), None)
+    return {
+        "job": run["job"],
+        "id": run["id"],
+        "status": run["status"],
+        "endedAt": run["ended_at"],
+        "failedStep": failed,
+        "reason": next(iter(full.get("error_lines") or []), "") or run["message"],
+        "deadlineMissed": missed,
     }
 
 
@@ -222,13 +246,14 @@ def job_list(store: Store, settings: Settings, jobs: list[Job], now: int) -> lis
     runs = defaultdict(list)
     for run in store.run_list("queued_at >= ?", [now - 31 * DAY]):
         runs[run["job"]].append(run)
+    steps = store.steps_of(own[0]["id"] for own in runs.values())
     result = []
     for job in jobs:
         own = runs[job.name]
         done = [r for r in own if r["status"] in ("success", *FAILED)][:20]
         last = own[0] if own else None
         keys = ("name", "description", "enabled", "owner", "cron", "schedule", "cronStartAt", "after", "webhook",
-                "lockGroups", "deadline")  # fmt: skip
+                "lockGroups", "deadline", "project", "environment")  # fmt: skip
         result.append(
             {k: job[k] for k in keys}
             | {
@@ -242,9 +267,51 @@ def job_list(store: Store, settings: Settings, jobs: list[Job], now: int) -> lis
                 "lastRun": last and {
                     "id": last["id"], "status": last["status"],
                     "startedAt": last["started_at"], "endedAt": last["ended_at"],
+                    "queuedAt": last["queued_at"], "trigger": last["trigger"], "triggeredBy": last["triggered_by"],
+                    "stepStatus": [s["status"] for s in steps[last["id"]]],
                 },
                 "successRate": _percent(sum(r["status"] == "success" for r in done), len(done)),
                 "history": [{"status": r["status"], "seconds": round(_duration(r) / 1000)} for r in done],
+            }
+        )  # fmt: skip
+    return result
+
+
+def day_plan(store: Store, settings: Settings, jobs: list[Job], start: int, end: int, now: int) -> list[dict[str, Any]]:
+    """Tagesplan: je Job die Läufe und die geplanten Starts zwischen start und end."""
+    usual: dict[str, list[int]] = defaultdict(list)
+    shown: dict[str, list[Run]] = defaultdict(list)
+    for run in store.run_list("queued_at >= ?", [min(start, now) - 31 * DAY]):
+        if run["status"] == "success" and _duration(run) and len(usual[run["job"]]) < 20:
+            usual[run["job"]].append(_duration(run))
+        begin = run["started_at"] or (run["queued_at"] if run["status"] == "queued" else 0)
+        if begin and begin < end and (run["ended_at"] or now) > start:
+            shown[run["job"]].append(run)
+    result = []
+    for job in jobs:
+        planned: list[int] = []
+        after = max(start, now) - 1
+        while job.enabled and not job.errors and job.timer and len(planned) < MAX_PLANNED:
+            following = [t for t in job.timer.next_after(after, 20) if t < end]
+            planned += following
+            if len(following) < 20:
+                break
+            after = following[-1]
+        result.append(
+            {
+                "job": job.name,
+                "after": job["after"],
+                "enabled": job.enabled,
+                "usualMs": round(statistics.median(usual[job.name])) if usual[job.name] else 0,
+                "next": next(iter(next_starts(job, now, 1)), 0),
+                "planned": planned[:MAX_PLANNED],
+                "runs": [
+                    {
+                        "id": r["id"], "status": r["status"], "startedAt": r["started_at"] or r["queued_at"],
+                        "endedAt": r["ended_at"], "expectedMs": r["expected_ms"],
+                    }
+                    for r in reversed(shown[job.name])
+                ],
             }
         )  # fmt: skip
     return result

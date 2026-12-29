@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,7 +19,7 @@ from hopper.server import Server
 from hopper.store import SCHEMAS, Store
 from hopper.users import Users
 from hopper.vault import Vault, protect, unprotect
-from hopper.web.app import create_app
+from hopper.web.app import STATIC, create_app
 
 PASSWORD = "Ein-gutes-Passwort"
 UI = {"X-Hop-UI": "1"}
@@ -261,6 +262,55 @@ def test_summary_finds_slow_runs(env, chef):
     assert [(s["id"], s["percent"]) for s in data["slow"]] == [(slow, 150)]
     stats = chef.get("/api/jobs/a/stats").json()
     assert (stats["medianMs"], stats["maxMs"], stats["successCount"]) == (10 * MINUTE, 25 * MINUTE, 8)
+
+
+def test_day_plan_shows_runs_and_starts(env, chef):
+    env.job("a", cron="0 * * * *")
+    env.job("b", cron="0 * * * *", enabled=False)
+    chef.app.state.server.refresh_jobs()
+    a = env.jobs()[0]
+    add_run(env, a, "success", 3, minutes=10)
+    shown = add_run(env, a, "success", 0.1, minutes=20)
+    now = now_ms()
+    data = chef.get(f"/api/plan?start={now - DAY}&end={now + DAY}").json()
+    plan, paused = data["items"]
+    assert [r["id"] for r in plan["runs"]] == [shown]
+    assert plan["usualMs"] == 15 * MINUTE
+    assert len(plan["planned"]) == 24 and plan["planned"][0] == plan["next"] > now
+    assert paused["planned"] == []
+    assert chef.get(f"/api/plan?start={now}&end={now + 3 * DAY}").status_code == 400
+
+
+def test_overview_names_the_failed_step(env, chef):
+    a = env.jobs()[0]
+    run_id = add_run(env, a, "failed", 0.1, error_lines=["ORA-12170: Timeout"])
+    env.store.update_step(run_id, 0, status="failed")
+    data = chef.get("/api/dashboard").json()
+    [item] = data["attention"]
+    assert (item["job"], item["failedStep"], item["reason"]) == ("a", 0, "ORA-12170: Timeout")
+    assert data["problem"] == ""
+    job = next(j for j in chef.get("/api/jobs").json()["items"] if j["name"] == "a")
+    assert job["project"] == "test" and job["lastRun"]["stepStatus"] == ["failed"]
+    assert chef.get("/api/runs?steps=1").json()["items"][0]["steps"][0]["status"] == "failed"
+    assert "steps" not in chef.get("/api/runs").json()["items"][0]
+
+
+def test_pages_work_with_strict_csp(chef):
+    """Skripte und Stile im HTML würde der Browser wegen der CSP nicht ausführen."""
+    pages = [chef.get("/").text, chef.get("/login").text]
+    for page in pages:
+        assert not re.search(r"<style|<script(?![^>]*\bsrc=)|\s(style|on\w+)=", page)
+    links = {link for page in pages for link in re.findall(r'(?:src|href)="(/assets/[^"]+)"', page)}
+    scripts = {f"/assets/js/{p.name}" for p in (STATIC / "assets" / "js").iterdir()}
+    kinds = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}
+    assert len(scripts) > 10
+    for path in links | scripts:
+        answer = chef.get(path)
+        assert answer.status_code == 200, path
+        assert answer.headers["content-type"].split(";")[0] == kinds[path.rsplit(".", 1)[1]]
+        assert answer.headers["cache-control"] == "no-cache"
+        for name in re.findall(r"'\./([^']+\.js)'", answer.text):
+            assert path.rsplit("/", 1)[0] + "/" + name in scripts, f"{path} lädt {name}"
 
 
 # --- Administration ---------------------------------------------------------------------------

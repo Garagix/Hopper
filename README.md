@@ -2,7 +2,9 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Kern, API und Anmeldung (Schritt 3 von 4 läuft). Es fehlen noch: Weboberfläche, Teams- und E-Mail-Meldungen, API- und DB-Schritte, Betrieb als Windows-Dienst.
+**Stand:** Kern, API, Anmeldung und Weboberfläche (Schritt 3 von 4 läuft). Es fehlen noch: Teams- und E-Mail-Meldungen, API- und DB-Schritte, Betrieb als Windows-Dienst.
+
+![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
 ## So arbeitet Hopper
 
@@ -55,7 +57,7 @@ $env:HOPPER_ROOT = "$PWD\beispiel"
 .venv\Scripts\hopper server
 ```
 
-Der Server ist danach unter `http://localhost:8080` erreichbar. Nach der Anmeldung erscheint vorerst nur ein Platzhalter.
+Der Server ist danach unter `http://localhost:8080` erreichbar.
 
 In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 
@@ -92,6 +94,18 @@ Hopper liest Änderungen an Jobs und Einstellungen von selbst ein. Nur Adresse u
 
 Hop schreibt seine Audit-Dateien nach `<Hop>\audit`. Einen anderen Ordner legt die Umgebungsvariable `HOP_AUDIT_FOLDER` fest.
 
+## Weboberfläche
+
+| Bereich | Frage, die er beantwortet |
+|---|---|
+| Übersicht | Was ist kaputt, was läuft, was kommt heute noch? |
+| Jobs | Wie geht es jedem Job? Jede Job-Seite zeigt Schritte mal Läufe als Raster und frühere Fassungen |
+| Läufe | Warum ist ein Lauf fehlgeschlagen? Die Ursache steht oben, das Log springt zur Stelle |
+| Ablauf | Welcher Job startet nach welchem, und wie weit ist die Kette? |
+| Administration | Verbindungen, Meldungen, Benutzer, Hop-Projekte, Einstellungen, Prüfung (nur Admins) |
+
+Die Oberfläche ist HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Sie lädt nichts aus dem Internet. Die Schrift Inter (OFL) und die Symbole von Phosphor (MIT) liegen im Repo, ihre Lizenzen daneben.
+
 ## API
 
 Pfade, Felder und Fehlertexte sind die des alten Tools. Die Vertragstests des alten Tools prüfen das.
@@ -106,13 +120,14 @@ Neu gegenüber dem alten Tool:
 | Aufruf | Zweck |
 |---|---|
 | `GET /api/jobs/<Name>/history` | frühere Fassungen der Job-Datei mit Zeit und Benutzer |
+| `GET /api/plan?start=…&end=…` | Tagesplan: Läufe und geplante Starts je Job, Zeiten in Millisekunden |
+| `GET /api/runs?steps=1` | Läufe mit den Ergebnissen ihrer Schritte |
 | `POST /api/runs/<ID>/rerun` mit `{"fromStep": 2}` | Lauf ab einem Schritt wiederholen, gezählt ab 0 |
 
 ## Unterschiede zum alten Tool
 
 - **Active Directory:** Die Anmeldung über AD entfällt, es gibt nur lokale Benutzer.
 - **Sitzungen:** Eine neue Rolle gilt erst nach der nächsten Anmeldung. Ein neues Passwort beendet die anderen Sitzungen.
-
 - **Projektordner nicht erreichbar:** Der Job startet und schlägt sichtbar fehl. Das alte Tool ließ ihn still aus.
 - **Ende der Sommerzeit:** Beide Tools starten einen Job um 02:30 Uhr nur einmal, in der ersten der beiden Stunden. Die Vorschau des alten Tools zeigte die zweite.
 - **Datei-Auslöser:** entfällt. Ein Job mit `fileTrigger` bekommt eine Warnung.
@@ -136,6 +151,7 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. `tests/
 | `schedule.py` | Cron und Kalender-Zeitpläne |
 | `jobs.py`, `job_folder.py` | Jobs prüfen, Job-Ordner lesen und ändern |
 | `web/` | Webserver, Anmeldung, API, Datenstrom für Änderungen |
+| `web/static/assets/` | Oberfläche: Einstieg `app.js`, in `js/` `core.js` (Darstellung, API-Aufrufe) und eine Datei je Seite |
 | `users.py`, `vault.py`, `connections.py` | Benutzer, Passwörter, Verbindungen |
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
