@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from .. import projects, settings_edit, vault
+from .. import messages, notify, projects, settings_edit, vault
 from ..checks import system_check
 from ..clock import now_ms
 from ..errors import UserError
@@ -161,9 +161,30 @@ def save_secret(name: str, user: Admin, ctx: Ctx, body: Body) -> dict[str, Any]:
 
 
 @router.post("/api/notify/test")
+def notify_test(user: Admin, ctx: Ctx, body: Body) -> dict[str, bool]:
+    """Sendet auch, wenn der Kanal noch ausgeschaltet ist."""
+    message = messages.test_message(ctx.settings)
+    match body.get("channel"):
+        case "teams":
+            target = str(body.get("teamsChannel") or "")
+            notify.send_teams(ctx.vault, message, target)
+        case "email":
+            to = body.get("to") or []
+            for address in to if isinstance(to, list) else [to]:
+                if not settings_edit.is_mail_address(str(address)):
+                    raise UserError(f"E-Mail-Adresse '{address}' ist ungültig.")
+            target = ", ".join(notify.send_mail(ctx.settings, ctx.vault, message, to))
+        case _:
+            raise UserError("Kanal muss teams oder email sein.")
+    ctx.audit(user, "testnachricht", target=target or "teams")
+    return {"ok": True}
+
+
 @router.post("/api/notify/summary")
-def notify(user: Admin) -> None:
-    raise UserError("Teams- und E-Mail-Meldungen gibt es in Hopper noch nicht.")
+def notify_summary(user: Admin, ctx: Ctx) -> dict[str, list[str]]:
+    sent = notify.send_summary_now(ctx.settings, ctx.vault, ctx.store, ctx.jobs, now_ms())
+    ctx.audit(user, "zusammenfassung-gesendet", text=", ".join(sent))
+    return {"sent": sent}
 
 
 # --- Benutzer, Protokoll, Selbstprüfung -------------------------------------------------------

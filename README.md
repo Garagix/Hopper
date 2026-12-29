@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Kern, API, Anmeldung und Weboberfläche (Schritt 3 von 4 läuft). Es fehlen noch: Teams- und E-Mail-Meldungen, API- und DB-Schritte, Betrieb als Windows-Dienst.
+**Stand:** Kern, API, Anmeldung, Weboberfläche und Meldungen (Schritt 3 von 4 läuft). Es fehlen noch: API- und DB-Schritte, Betrieb als Windows-Dienst.
 
 ![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
@@ -106,6 +106,20 @@ Hop schreibt seine Audit-Dateien nach `<Hop>\audit`. Einen anderen Ordner legt d
 
 Die Oberfläche ist HTML, CSS und JavaScript ohne Framework und ohne Build-Schritt. Sie lädt nichts aus dem Internet. Die Schrift Inter (OFL) und die Symbole von Phosphor (MIT) liegen im Repo, ihre Lizenzen daneben.
 
+## Meldungen
+
+Hopper meldet an Teams (Webhook aus „Workflows“) und per E-Mail. Eingerichtet wird das unter Administration, Benachrichtigungen. Jeder Job kann einen eigenen Teams-Kanal und eigene Empfänger haben.
+
+| Anlass | Wer bekommt es |
+|---|---|
+| Lauf fehlgeschlagen oder verloren | jeder Job mit eingeschaltetem Alarm |
+| Lauf dauert ungewöhnlich lange | wie oben, abschaltbar mit `unusualAlarm` |
+| Frist verpasst, zu lange gewartet | wie oben |
+| Lauf erfolgreich | nur mit `alarmOnSuccess` |
+| Morgen-Zusammenfassung | Kanäle der Zusammenfassung |
+
+Ist Teams oder der Mailserver nicht erreichbar, folgen neue Versuche nach 1, 5, 15 und 60 Minuten. Sie überstehen auch einen Neustart. Was gesendet wurde und was nicht, steht im Protokoll. Ein neu eingeschalteter Kanal bekommt keine alten Meldungen.
+
 ## API
 
 Pfade, Felder und Fehlertexte sind die des alten Tools. Die Vertragstests des alten Tools prüfen das.
@@ -126,6 +140,8 @@ Neu gegenüber dem alten Tool:
 
 ## Unterschiede zum alten Tool
 
+- **Meldungen:** Das alte Tool versuchte es nur einmal. Hopper wiederholt.
+- **Teams-Kanal fehlt:** Der Job bekommt eine Warnung und läuft weiter. Im alten Tool galt er als fehlerhaft und startete nicht.
 - **Active Directory:** Die Anmeldung über AD entfällt, es gibt nur lokale Benutzer.
 - **Sitzungen:** Eine neue Rolle gilt erst nach der nächsten Anmeldung. Ein neues Passwort beendet die anderen Sitzungen.
 - **Projektordner nicht erreichbar:** Der Job startet und schlägt sichtbar fehl. Das alte Tool ließ ihn still aus.
@@ -152,6 +168,7 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. `tests/
 | `jobs.py`, `job_folder.py` | Jobs prüfen, Job-Ordner lesen und ändern |
 | `web/` | Webserver, Anmeldung, API, Datenstrom für Änderungen |
 | `web/static/assets/` | Oberfläche: Einstieg `app.js`, in `js/` `core.js` (Darstellung, API-Aufrufe) und eine Datei je Seite |
+| `notify.py`, `messages.py` | Meldungen: Warteschlange und Versand, Inhalt und Darstellung |
 | `users.py`, `vault.py`, `connections.py` | Benutzer, Passwörter, Verbindungen |
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |

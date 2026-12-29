@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -23,6 +24,8 @@ from .schedule import (
     schedule_defaults,
 )
 from .settings import Settings
+from .settings_edit import is_mail_address
+from .vault import Vault
 
 # Groß- und Kleinschreibung zählt nirgends: das alte Tool (PowerShell, Windows) hat sie auch nicht unterschieden.
 JOB_NAME = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}", re.IGNORECASE)
@@ -199,6 +202,9 @@ def check_jobs(jobs: list[Job], settings: Settings, tz: ZoneInfo) -> None:
         config = hop.HopConfig.load(settings)
     except hop.HopUnavailable as e:
         config_problem = str(e)
+    teams_channels: list[str] | None = None
+    with contextlib.suppress(OSError, ValueError):
+        teams_channels = Vault(settings.root).teams_channels()
     by_name: dict[str, Job] = {}
     for job in jobs:
         by_name.setdefault(job.name.lower(), job)
@@ -257,6 +263,14 @@ def check_jobs(jobs: list[Job], settings: Settings, tz: ZoneInfo) -> None:
                 errors.append(f"Vorgänger '{name}' existiert nicht.")
         if job.name not in d["after"] and _in_cycle(job.name, after | {job.name: d["after"]}):
             errors.append("Die Abhängigkeiten (after) bilden einen Kreis.")
+        for channel in d["alarm"]:
+            if channel not in ("teams", "email"):
+                errors.append(f"Alarmkanal '{channel}' unbekannt (teams, email).")
+        for address in d["alarmEmailTo"]:
+            if not is_mail_address(address):
+                errors.append(f"E-Mail-Adresse '{address}' ist ungültig.")
+        if (channel := d["alarmTeamsChannel"]) and teams_channels is not None and channel not in teams_channels:
+            job.warnings.append(f"Teams-Kanal '{channel}' ist nicht eingerichtet. Meldungen dorthin kommen nicht an.")
         if config_problem:
             job.warnings.append(config_problem)
 

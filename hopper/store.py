@@ -69,7 +69,7 @@ CREATE TABLE step (
     PRIMARY KEY (run_id, idx)
 ) STRICT, WITHOUT ROWID;
 
--- Protokoll. Meldungen an Teams und E-Mail werden später aus diesen Ereignissen erzeugt.
+-- Protokoll. Aus diesen Ereignissen entstehen auch die Meldungen an Teams und E-Mail (notify.py).
 CREATE TABLE event (
     id     INTEGER PRIMARY KEY,
     at     INTEGER NOT NULL,
@@ -252,6 +252,17 @@ class Store:
 
     def events(self, limit: int = 300) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.execute("SELECT * FROM event ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def event(self, event_id: int) -> dict[str, Any] | None:
+        row = self.db.execute("SELECT * FROM event WHERE id = ?", (event_id,)).fetchone()
+        return dict(row) if row else None
+
+    def last_event_id(self) -> int:
+        return self.db.execute("SELECT coalesce(max(id), 0) FROM event").fetchone()[0]
+
+    def events_after(self, event_id: int, kinds: list[str]) -> list[dict[str, Any]]:
+        sql = f"SELECT * FROM event WHERE id > ? AND kind IN ({', '.join('?' * len(kinds))}) ORDER BY id"
+        return [dict(r) for r in self.db.execute(sql, [event_id, *kinds])]
 
     def get_state(self, key: str, default: Any = None) -> Any:
         row = self.db.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()

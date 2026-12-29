@@ -1,4 +1,4 @@
-"""Hauptprozess: liest die Job-Dateien, taktet den Planer, bedient die Weboberfläche und räumt nachts auf."""
+"""Hauptprozess: liest die Job-Dateien, taktet den Planer, bedient die Weboberfläche, meldet und räumt auf."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from . import drives, runs
 from .clock import now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
+from .notify import Notifier
 from .planner import Planner
 from .settings import Settings, settings_path
 from .store import Store
@@ -90,6 +91,7 @@ class Server:
             store = Store(self.settings.database)
             store.add_event(now_ms(), "server-start")
             threading.Thread(target=self._watch_files, name="jobs", daemon=True).start()
+            threading.Thread(target=self._send_messages, name="meldungen", daemon=True).start()
             web.start()
             log.info("Hopper läuft auf %s. Ordner: %s", web.url, self.settings.root)
             try:
@@ -150,6 +152,20 @@ class Server:
             self.stopping.wait(READ_SECONDS)
         store.close()
 
+    def _send_messages(self) -> None:
+        """Eigener Thread: Ein hängender Mailserver darf den Planer nicht aufhalten."""
+        store = Store(self.settings.database)
+        notifier = Notifier(store)
+        while not self.stopping.is_set():
+            if self.jobs is not None:
+                try:
+                    notifier.tick(self.settings, self.jobs, now_ms())
+                except Exception as e:
+                    log.exception("Fehler bei den Meldungen")
+                    self._report(store, "meldungen-fehler", f"{type(e).__name__}: {e}")
+            self.stopping.wait(TICK_SECONDS)
+        store.close()
+
     def _connect_drives(self, store: Store) -> None:
         problems = drives.connect(self.settings["driveMappings"])
         if problems != self.drive_problems:
@@ -170,15 +186,15 @@ class Server:
                 except Exception as e:
                     # Der Planer darf nie stehen bleiben. Ein Fehler wird gemeldet, der nächste Takt versucht es neu.
                     log.exception("Fehler im Planer")
-                    self._report(store, f"{type(e).__name__}: {e}")
+                    self._report(store, "planer-fehler", f"{type(e).__name__}: {e}")
             self.stopping.wait(max(0.1, TICK_SECONDS - (time.monotonic() - started)))
 
-    def _report(self, store: Store, text: str) -> None:
+    def _report(self, store: Store, kind: str, text: str) -> None:
         try:
             # derselbe Fehler bei jedem Takt soll das Protokoll nicht füllen
             last = store.db.execute("SELECT text FROM event ORDER BY id DESC LIMIT 1").fetchone()
             if not last or last[0] != text:
-                store.add_event(now_ms(), "planer-fehler", text=text)
+                store.add_event(now_ms(), kind, text=text)
         except Exception:
             log.exception("Der Fehler ließ sich nicht ins Protokoll schreiben")
 
