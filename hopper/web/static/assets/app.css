@@ -237,13 +237,14 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .plan-now b { bottom: -24px; transform: translateX(-50%); font-size: 13px; white-space: nowrap; }
 
 /* --- Job --- */
-.grid { --bars: 104px; --names: 220px; display: flex; padding-bottom: 38px; font-size: 14px; }
+.grid { --bars: 104px; --names: 220px; display: flex; padding: 16px 0 40px; font-size: 14px; }
+.grid.with-time { padding-bottom: 66px; }
 .grid-names { flex: 0 0 var(--names); min-width: 0; }
 .grid-axis { position: relative; height: var(--bars); font-size: 12px; line-height: 14px; color: var(--mut); }
-.grid-axis b { position: absolute; left: 0; bottom: 6px; font-size: 14px; color: var(--ink); }
-.grid-axis span { position: absolute; right: 8px; top: 1px; }
+.grid-axis b, .grid-axis span { position: absolute; right: 8px; top: 1px; }
+.grid-axis b { top: -18px; font-weight: 600; }
 .grid-axis span:nth-of-type(2) { top: calc(50% - 3px); }
-.grid-axis span:nth-of-type(3) { top: auto; bottom: 0; }
+.grid-axis span:nth-of-type(3) { right: 0; top: calc(100% - 7px); padding: 0 8px; background: var(--card); }
 .grid-name { height: 30px; padding-right: 12px; border-top: 1px solid var(--line); line-height: 29px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid-name:last-child, .grid-run .grid-cell:nth-last-child(2), .grid-rest .grid-cell:last-child { height: 31px; border-bottom: 1px solid var(--line); }
 .grid-run { position: relative; flex: 0 0 20px; color: var(--mut); text-decoration: none; }
@@ -252,10 +253,7 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 .grid-bar { display: flex; align-items: flex-end; justify-content: center; height: var(--bars); padding-top: 8px; background: linear-gradient(var(--line), var(--line)) 0 8px / 100% 1px no-repeat, linear-gradient(var(--line), var(--line)) 0 calc(50% + 4px) / 100% 1px no-repeat; }
 .grid-bar i { width: 14px; min-height: 2px; border-radius: 3px 3px 0 0; }
 .grid-cell { display: grid; place-items: center; height: 30px; border-top: 1px solid var(--line); }
-.grid-start { position: absolute; left: 0; top: 100%; padding-top: 7px; font-size: 12px; line-height: 15px; text-align: center; }
-.grid-start:empty { display: none; }
-.grid-start::before { content: ""; position: absolute; left: 3px; right: 3px; top: 3px; height: 2px; border-radius: 2px; background: var(--edge); }
-.grid-start small { position: absolute; left: 50%; top: 21px; transform: translateX(-50%); font-size: 12px; }
+.grid-start { position: absolute; right: 50%; top: calc(100% + 2px); font-size: 12px; line-height: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; transform: rotate(-45deg); transform-origin: 100% 50%; }
 .cell { width: 14px; height: 14px; border-radius: 3px; display: grid; place-items: center; color: #fff; }
 .cell .mark { width: 10px; height: 10px; stroke-width: 2.2; }
 :root[data-theme="dark"] .cell { color: var(--bg); }

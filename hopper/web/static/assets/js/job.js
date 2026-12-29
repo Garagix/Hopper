@@ -1,6 +1,6 @@
 // Ein Job: letzte Läufe als Raster, Zeitplan und Verlauf der Änderungen.
 import { $, api, attempt, breakable, capital, card, clock, confirm, count, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
-import { days, describe, localStamp, MONTHS } from './schedule.js';
+import { days, describe, localStamp } from './schedule.js';
 import { setEnabled, startJob } from './actions.js';
 import { runTable } from './runs.js';
 import { CROSS, stepType } from './icons.js';
@@ -89,8 +89,8 @@ function grid(runs) {
   const rows = Math.max(...runs.map((r) => r.steps.length));
   // Beschriftung vom neuesten Lauf: Die Schritte können sich seither geändert haben
   const labels = Array.from({ length: rows }, (_, i) => runs.findLast((r) => r.steps[i])?.steps[i].label);
-  const starts = startDays(runs);
-  return html`<div class="grid">
+  const starts = startLabels(runs);
+  return html`<div class="grid ${starts.withTime && 'with-time'}">
     <div class="grid-names"><div class="grid-axis" aria-hidden="true"><b>Dauer</b><span>${duration(longest)}</span><span>${duration(longest / 2)}</span><span>0</span></div>
       ${labels.map((label) => html`<div class="grid-name" title="${label}">${label}</div>`)}</div>
     ${runs.map((r, c) => {
@@ -101,23 +101,16 @@ function grid(runs) {
         ${labels.map((label, i) => {
           const status = r.steps[i]?.status;
           return html`<span class="grid-cell" title="${text}\n${label}: ${status ? word(status) : 'gab es nicht'}">${status && html`<i class="cell fill-${kind(status)}">${kind(status) === 'bad' && CROSS}</i>`}</span>`;
-        })}<span class="grid-start"${starts[c] && html` data-style="width:${starts[c].runs * 20}px"`}>${starts[c]?.day}${starts[c]?.month && html`<small>${starts[c].month}</small>`}</span></a>`;
+        })}<span class="grid-start">${starts.labels[c]}</span></a>`;
     })}
     <div class="grid-rest" aria-hidden="true"><span class="grid-bar"></span>${labels.map(() => html`<span class="grid-cell"></span>`)}</div></div>`;
 }
 
-/** Unter dem Raster steht der Tag, mittig unter allen Läufen dieses Tages. Der Monat steht nur, wenn er wechselt. */
-function startDays(runs) {
-  const labels = [];
-  const isoDays = runs.map((r) => isoDay(r.startedAt));
-  isoDays.forEach((date, i) => {
-    if (date === isoDays[i - 1]) return;
-    const next = isoDays.findIndex((d, n) => n > i && d !== date);
-    const [, month, number] = date.split('-').map(Number);
-    const sameMonth = i > 0 && isoDays[i - 1].slice(0, 7) === date.slice(0, 7);
-    labels[i] = { day: `${number}.`, month: sameMonth ? '' : MONTHS[month - 1][1], runs: (next < 0 ? runs.length : next) - i };
-  });
-  return labels;
+/** Jeder Lauf trägt sein eigenes Datum. Die Uhrzeit kommt dazu, sobald ein Tag mehrere Läufe hat. */
+function startLabels(runs) {
+  const dates = runs.map((r) => isoDay(r.startedAt).split('-'));
+  const withTime = new Set(dates.map(String)).size < runs.length;
+  return { withTime, labels: runs.map((r, i) => `${dates[i][2]}.${dates[i][1]}.${withTime ? ` ${clock(r.startedAt)}` : ''}`) };
 }
 
 function step(s, i) {
