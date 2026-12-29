@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -16,6 +17,11 @@ from hopper.settings import Settings
 from hopper.store import FINAL, Store
 
 FAKE_HOP = Path(__file__).with_name("fake_hop.py")
+
+
+def free_port() -> int:
+    with socket.create_server(("127.0.0.1", 0)) as s:
+        return s.getsockname()[1]
 
 
 class Env:
@@ -44,13 +50,17 @@ class Env:
             script = hop / "hop-run.sh"
             script.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_HOP}" "$@"\n')
             script.chmod(0o755)
+        self.port = free_port()
         self.configure()
 
     def configure(self, **values: Any) -> None:
-        values = {"hop": {"home": str(self.root / "hop")}} | values
+        values = {
+            "hop": {"home": str(self.root / "hop")},
+            "server": {"address": "127.0.0.1", "port": self.port},
+        } | values
         (self.root / "config" / "settings.json").write_text(json.dumps(values))
         self.settings = Settings.load(self.root)
-        self.store = Store(self.settings.data / "hopper.db")
+        self.store = Store(self.settings.database)
 
     def job(self, name: str = "a", file: str = "ok.hwf", **fields: Any) -> dict[str, Any]:
         """Beschreibung eines Jobs und zugleich seine Datei im Job-Ordner."""

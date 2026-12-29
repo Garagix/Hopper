@@ -1,0 +1,7 @@
+body { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #1b2430; background: #f5f7fa; }
+main, .login form { max-width: 22rem; margin: 12vh auto 0; padding: 2rem; background: #fff; border: 1px solid #dde3ea; border-radius: 12px; }
+h1 { display: flex; align-items: center; gap: .6rem; margin: 0 0 1rem; font-size: 1.4rem; }
+label { display: block; margin-bottom: 1rem; font-weight: 600; }
+input { display: block; box-sizing: border-box; width: 100%; margin-top: .3rem; padding: .5rem .6rem; font: inherit; border: 1px solid #b7c1cd; border-radius: 6px; }
+button { padding: .55rem 1.1rem; font: inherit; font-weight: 600; color: #fff; background: #1f5fc4; border: 0; border-radius: 6px; cursor: pointer; }
+.error { padding: .6rem .8rem; color: #8c1d18; background: #fdecea; border-radius: 6px; }

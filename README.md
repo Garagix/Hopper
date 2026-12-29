@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Kern ohne Weboberfläche (Schritt 2 von 4). Es fehlen noch: Weboberfläche und API, Anmeldung, Teams- und E-Mail-Meldungen, API- und DB-Schritte, Betrieb als Windows-Dienst.
+**Stand:** Kern, API und Anmeldung (Schritt 3 von 4 läuft). Es fehlen noch: Weboberfläche, Teams- und E-Mail-Meldungen, API- und DB-Schritte, Betrieb als Windows-Dienst.
 
 ## So arbeitet Hopper
 
@@ -51,8 +51,11 @@ $env:HOP_HOME = 'C:\hop\client\hop'
 
 $env:HOPPER_ROOT = "$PWD\beispiel"
 .venv\Scripts\hopper jobs
+.venv\Scripts\hopper benutzer admin --rolle admin
 .venv\Scripts\hopper server
 ```
+
+Der Server ist danach unter `http://localhost:8080` erreichbar. Nach der Anmeldung erscheint vorerst nur ein Platzhalter.
 
 In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 
@@ -69,6 +72,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper laeufe [Job]` | letzte Läufe |
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
+| `hopper benutzer <Name> --rolle leser\|bediener\|admin` | Benutzer anlegen oder Passwort neu setzen |
 
 Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 übersprungen oder verloren, 5 Server läuft nicht, 124 Zeitlimit.
 
@@ -77,12 +81,37 @@ Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 �
 ```text
 <HOPPER_ROOT>/
   config/settings.json   gleiches Format wie im alten Tool
+  config/users.json      Benutzer mit Passwort-Hash, gleiches Format
+  config/secrets.json    Passwörter und Webhook-Adressen, unter Windows mit DPAPI verschlüsselt
   jobs/*.json            gleiches Format, darf auf einem Netzlaufwerk liegen (jobsFolder)
   data/hopper.db         Läufe, Warteschlange, Protokoll. Muss auf einer lokalen Platte liegen
   data/runs/<Tag>/<Lauf>/run.log
 ```
 
+Hopper liest Änderungen an Jobs und Einstellungen von selbst ein. Nur Adresse und Port (`server`) brauchen einen Neustart.
+
+Hop schreibt seine Audit-Dateien nach `<Hop>\audit`. Einen anderen Ordner legt die Umgebungsvariable `HOP_AUDIT_FOLDER` fest.
+
+## API
+
+Pfade, Felder und Fehlertexte sind die des alten Tools. Die Vertragstests des alten Tools prüfen das.
+
+- **Rollen:** Leser sehen, Bediener starten und stoppen, Admins ändern.
+- **Anmeldung:** `POST /login` setzt ein Sitzungs-Cookie. Nach 5 Fehlversuchen ist der Name 15 Minuten gesperrt.
+- **Ändernde Aufrufe** brauchen den Header `X-Hop-UI`. Er schützt vor Aufrufen durch fremde Webseiten.
+- **Webhook:** `POST /webhook/<Job>` mit dem Header `X-Hop-Token` startet einen Job von außen.
+
+Neu gegenüber dem alten Tool:
+
+| Aufruf | Zweck |
+|---|---|
+| `GET /api/jobs/<Name>/history` | frühere Fassungen der Job-Datei mit Zeit und Benutzer |
+| `POST /api/runs/<ID>/rerun` mit `{"fromStep": 2}` | Lauf ab einem Schritt wiederholen, gezählt ab 0 |
+
 ## Unterschiede zum alten Tool
+
+- **Active Directory:** Die Anmeldung über AD entfällt, es gibt nur lokale Benutzer.
+- **Sitzungen:** Eine neue Rolle gilt erst nach der nächsten Anmeldung. Ein neues Passwort beendet die anderen Sitzungen.
 
 - **Projektordner nicht erreichbar:** Der Job startet und schlägt sichtbar fehl. Das alte Tool ließ ihn still aus.
 - **Ende der Sommerzeit:** Beide Tools starten einen Job um 02:30 Uhr nur einmal, in der ersten der beiden Stunden. Die Vorschau des alten Tools zeigte die zweite.
@@ -105,7 +134,10 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. `tests/
 | `planner.py` | was startet, was wartet, was wird übersprungen |
 | `worker.py` | ein Lauf: Schritte, Wiederholung, Zeitlimits |
 | `schedule.py` | Cron und Kalender-Zeitpläne |
-| `jobs.py` | Job-Dateien lesen und prüfen |
+| `jobs.py`, `job_folder.py` | Jobs prüfen, Job-Ordner lesen und ändern |
+| `web/` | Webserver, Anmeldung, API, Datenstrom für Änderungen |
+| `users.py`, `vault.py`, `connections.py` | Benutzer, Passwörter, Verbindungen |
+| `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
 | `store.py` | SQLite |
 | `runs.py`, `logs.py`, `proc.py`, `drives.py`, `clock.py`, `settings.py`, `cli.py` | Helfer |

@@ -13,6 +13,7 @@ from typing import Any
 
 from . import hop
 from .clock import DAY, MINUTE, now_ms, to_local, zone
+from .errors import UserError
 from .jobs import PARAMETER, Job, step_label
 from .settings import Settings
 from .store import FINAL, Store
@@ -20,7 +21,7 @@ from .store import FINAL, Store
 RUN_ID = re.compile(r"(\d{4})(\d{2})(\d{2})-\d{6}-[a-z0-9_\-]+-[0-9a-f]{4}", re.IGNORECASE)
 
 
-class RunError(ValueError):
+class RunError(UserError):
     pass
 
 
@@ -52,6 +53,7 @@ def enqueue(
     *,
     parameters: dict[str, Any] | None = None,
     scheduled_for: int = 0,
+    first_step: int = 0,
     now: int | None = None,
 ) -> str:
     """Stellt einen Lauf in die Warteschlange. Der Planer startet ihn beim nächsten Takt."""
@@ -75,13 +77,22 @@ def enqueue(
             "job_snapshot": job.data,
             "host": platform.node(),
         },
-        ({"label": step_label(s), "type": s["type"], "on_error": s["onError"]} for s in job["steps"]),
+        (
+            {
+                "label": step_label(step),
+                "type": step["type"],
+                "on_error": step["onError"],
+                "status": "skipped" if idx < first_step else "pending",
+            }
+            for idx, step in enumerate(job["steps"])
+        ),
     )
     return run_id
 
 
 def stop(store: Store, run_id: str, user: str) -> None:
     """Wartende Läufe enden sofort, laufende beendet ihr Worker innerhalb etwa einer Sekunde."""
+    now = now_ms()
     with store.transaction():
         run = store.run(run_id)
         if not run:
@@ -89,12 +100,13 @@ def stop(store: Store, run_id: str, user: str) -> None:
         if run["status"] in FINAL:
             raise RunError("Der Lauf ist bereits beendet.")
         if run["status"] == "queued":
-            store.update_run(
-                run_id, status="aborted", ended_at=now_ms(), message=f"Vor dem Start abgebrochen von {user}."
-            )
+            text = f"Vor dem Start abgebrochen von {user}."
+            store.update_run(run_id, status="aborted", ended_at=now, message=text)
             store.close_open_steps(run_id, "skipped")
+            store.add_event(now, "lauf-abgebrochen", job=run["job"], run_id=run_id, user=user, text=text)
         else:
             store.update_run(run_id, cancel_by=user)
+            store.add_event(now, "lauf-abbruch", job=run["job"], run_id=run_id, user=user)
 
 
 def expectation(store: Store, settings: Settings, job: str, now: int) -> tuple[int, int]:
@@ -114,18 +126,41 @@ def expectation(store: Store, settings: Settings, job: str, now: int) -> tuple[i
     return median, int(max(median * factor, median + limits["unusualMinExtraMinutes"] * MINUTE))
 
 
+def repeat(store: Store, settings: Settings, job: Job, old: dict[str, Any], user: str, first_step: int = 0) -> str:
+    """Neuer Lauf mit denselben Parametern, auf Wunsch erst ab einem späteren Schritt."""
+    if first_step:
+        labels = [s["label"] for s in store.steps(old["id"])]
+        if labels != [step_label(s) for s in job["steps"]]:
+            raise RunError("Die Schritte des Jobs haben sich seit diesem Lauf geändert. Bitte von vorn starten.")
+        if not 0 <= first_step < len(labels):
+            raise RunError(f"Schritt {first_step + 1} gibt es nicht.")
+    return enqueue(store, settings, job, "manual", user, parameters=old["parameters"], first_step=first_step)
+
+
+def delete(store: Store, settings: Settings, run_id: str) -> dict[str, Any]:
+    """Löscht einen beendeten Lauf mit Log."""
+    folder = run_dir(settings, run_id)
+    run = store.run(run_id)
+    if not run:
+        raise RunError(f"Lauf {run_id} nicht gefunden.")
+    if run["status"] not in FINAL:
+        raise RunError(f"Lauf {run_id} ist noch nicht beendet (Status {run['status']}). Bitte erst abbrechen.")
+    shutil.rmtree(folder, ignore_errors=True)
+    store.db.execute("DELETE FROM run WHERE id = ?", (run_id,))
+    with contextlib.suppress(OSError):
+        folder.parent.rmdir()  # Tagesordner, klappt nur wenn er leer ist
+    return run
+
+
 def delete_old(store: Store, settings: Settings, now: int) -> int:
     """Aufbewahrung: löscht beendete Läufe (Datenbank und Log) nach retentionDays."""
     days = int(settings["retentionDays"])
     if days < 1:
         return 0
     limit = now - days * DAY
-    old = store.runs(f"queued_at < ? AND status IN ({', '.join('?' * len(FINAL))})", [limit, *FINAL])
+    old = store.run_list(f"queued_at < ? AND status IN ({', '.join('?' * len(FINAL))})", [limit, *FINAL])
     for run in old:
-        folder = run_dir(settings, run["id"])
-        shutil.rmtree(folder, ignore_errors=True)
-        store.db.execute("DELETE FROM run WHERE id = ?", (run["id"],))
-        with contextlib.suppress(OSError):
-            folder.parent.rmdir()  # Tagesordner, klappt nur wenn er leer ist
+        delete(store, settings, run["id"])
     store.db.execute("DELETE FROM event WHERE at < ?", (limit,))
+    store.db.execute("DELETE FROM session WHERE expires_at < ?", (now,))
     return len(old)

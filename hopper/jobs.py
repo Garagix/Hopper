@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import hop
-from .clock import now_ms, zone
+from .clock import zone
 from .schedule import (
     HHMM,
     ScheduleError,
@@ -23,7 +23,6 @@ from .schedule import (
     schedule_defaults,
 )
 from .settings import Settings
-from .store import Store
 
 # Groß- und Kleinschreibung zählt nirgends: das alte Tool (PowerShell, Windows) hat sie auch nicht unterschieden.
 JOB_NAME = re.compile(r"[a-z0-9][a-z0-9_\-]{0,63}", re.IGNORECASE)
@@ -87,12 +86,19 @@ def _with_defaults(defaults: dict[str, Any], raw: dict[str, Any]) -> dict[str, A
     return defaults | {k: v for k, v in raw.items() if v is not None}
 
 
+def _parameters(value: Any) -> dict[str, Any]:
+    if value and not isinstance(value, dict):
+        raise ValueError("parameters muss aus NAME: WERT bestehen.")
+    return value or {}
+
+
 def normalize_step(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         raw = {"file": raw}
     kind = str(raw.get("type") or "hop").lower()
     step = _with_defaults({"name": "", "parameters": {}, "onError": "stop"} | STEP_DEFAULTS.get(kind, {}), raw)
     step["type"] = kind
+    step["parameters"] = _parameters(step["parameters"])
     step["onError"] = str(step["onError"] or "stop").lower()
     if "method" in step:
         step["method"] = str(step["method"]).upper()
@@ -105,6 +111,7 @@ def normalize_job(raw: dict[str, Any], file: str) -> dict[str, Any]:
     # Datei-Auslöser gibt es in Hopper nicht mehr. Unbekannte Felder werden wie bisher überlesen.
     job = {k: v for k, v in _with_defaults(job_defaults(), raw).items() if k in job_defaults()}
     job["name"] = str(job["name"]) or Path(file).stem
+    job["parameters"] = _parameters(job["parameters"])
     job["after"] = _texts(job["after"])
     job["alarm"] = _texts(job["alarm"])
     job["alarmEmailTo"] = _texts(job["alarmEmailTo"])
@@ -271,77 +278,3 @@ def parse_jobs(files: dict[str, str], settings: Settings) -> list[Job]:
             jobs.append(Job(file, data, errors=[f"Datei nicht lesbar: {e}"]))
     check_jobs(jobs, settings, zone(settings["timeZone"]))
     return jobs
-
-
-# --- Ordner lesen -----------------------------------------------------------------------------
-
-
-@dataclass
-class JobFolder:
-    """Liest den Job-Ordner. Ist er nicht erreichbar, gilt der zuletzt gelesene Stand aus der Datenbank."""
-
-    settings: Settings
-    store: Store
-    problem: str = ""  # leer = Ordner ist erreichbar
-    _files: dict[str, str] | None = None
-    _stamps: dict[str, tuple[int, int]] = field(default_factory=dict)
-    _reported_problem: bool = False
-    _reported_errors: dict[str, list[str]] = field(default_factory=dict)
-
-    def read(self) -> list[Job]:
-        if self._files is None:
-            self._files = self.store.job_files()
-        try:
-            problem = self._refresh(self._files)
-        except OSError as e:
-            problem = f"Job-Ordner {self.settings.jobs_folder} ist nicht erreichbar: {e.strerror or e}"
-        self.problem = problem
-        return parse_jobs(self._files, self.settings)
-
-    def report(self, jobs: list[Job]) -> None:
-        """Schreibt nur Änderungen ins Protokoll: Ordner weg oder wieder da, Job ungültig oder wieder gültig."""
-        if bool(self.problem) != self._reported_problem:
-            self._reported_problem = bool(self.problem)
-            if self.problem:
-                text = f"{self.problem} Es gilt der zuletzt gelesene Stand."
-                self.store.add_event(now_ms(), "jobordner-weg", text=text)
-            else:
-                self.store.add_event(now_ms(), "jobordner-da", text="Job-Ordner ist wieder lesbar.")
-        current = {j.name: j.errors for j in jobs if j.errors}
-        for name, errors in current.items():
-            if self._reported_errors.get(name) != errors:
-                self.store.add_event(now_ms(), "job-ungueltig", job=name, text=" ".join(errors))
-        for name in self._reported_errors.keys() - current.keys():
-            self.store.add_event(now_ms(), "job-gueltig", job=name)
-        self._reported_errors = current
-
-    def _refresh(self, files: dict[str, str]) -> str:
-        """Liest geänderte Dateien nach. Rückgabe: Fehlertext, falls einzelne Dateien nicht lesbar sind."""
-        # is_dir() würde einen Zugriffsfehler verschlucken, iterdir() meldet ihn
-        found = {p.name: p for p in self.settings.jobs_folder.iterdir() if p.suffix.lower() == ".json"}
-        changed = False
-        problem = ""
-        for name, path in found.items():
-            try:
-                info = path.stat()
-                stamp = (info.st_mtime_ns, info.st_size)
-                if self._stamps.get(name) == stamp:
-                    continue
-                content = path.read_text(encoding="utf-8-sig", errors="replace")
-            except FileNotFoundError:
-                continue  # gerade gelöscht oder umbenannt, beim nächsten Lesen klar
-            except OSError as e:
-                # eine gesperrte Datei darf die anderen nicht aufhalten
-                problem = f"Job-Datei {name} ist nicht lesbar: {e.strerror or e}"
-                continue
-            self._stamps[name] = stamp
-            if files.get(name) != content:
-                files[name] = content
-                changed = True
-        for name in files.keys() - found.keys():
-            del files[name]
-            self._stamps.pop(name, None)
-            changed = True
-        if changed:
-            self.store.save_job_files(files, now_ms())
-        return problem

@@ -149,7 +149,7 @@ def test_missing_project_folder_fails_visibly(env):
     Planner(env.settings, env.store).start_queued(env.jobs(), run_time())
     run = env.wait(run_id)
     assert (run["status"], run["exit_code"]) == ("failed", 9)
-    assert "nicht lesbar" in run["error_lines"][0]
+    assert "Projektordner" in run["error_lines"][0]
 
 
 def test_killed_worker_is_lost_and_hop_stops(env):

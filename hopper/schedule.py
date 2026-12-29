@@ -20,6 +20,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .clock import exists, from_local, to_local
+from .errors import UserError
 
 HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 TYPES = ("cron", "once", "daily", "weekly", "monthly")
@@ -40,7 +41,7 @@ MONTHS = {
 WEEKDAYS = {n: i for i, n in enumerate(["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"])}
 
 
-class ScheduleError(ValueError):
+class ScheduleError(UserError):
     pass
 
 

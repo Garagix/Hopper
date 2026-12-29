@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hopper.jobs import JobFolder
+from hopper.job_folder import JobFolder
 
 
 def errors(env, name="a"):
@@ -68,7 +68,7 @@ def test_unreachable_project_is_only_a_warning(env):
     shutil.move(env.project, env.root / "weg")
     job = env.jobs()[0]
     assert not job.errors
-    assert "nicht lesbar" in job.warnings[0]
+    assert "gibt es nicht" in job.warnings[0]
 
 
 def test_file_trigger_warns(env):
@@ -84,7 +84,6 @@ def test_folder_unreachable_uses_last_state(env):
     shutil.move(env.job_folder, env.root / "getrennt")
 
     jobs = folder.read()
-    folder.report(jobs)
     assert [j.name for j in jobs] == ["a", "b"] and "nicht erreichbar" in folder.problem
     # auch nach einem Neustart des Servers
     restarted = JobFolder(env.settings, env.store)
@@ -94,10 +93,9 @@ def test_folder_unreachable_uses_last_state(env):
     (env.job_folder / "b.json").unlink()
     env.job("a", cron="0 6 * * *")
     jobs = folder.read()
-    folder.report(jobs)
-    folder.report(jobs)
     assert [j.name for j in jobs] == ["a"] and jobs[0].timer
-    assert [e["kind"] for e in env.store.events()] == ["jobordner-da", "jobordner-weg"]
+    kinds = {e["kind"] for e in env.store.events()}
+    assert sorted(kinds) == ["job-datei-entfernt", "job-datei-geaendert", "jobordner-da", "jobordner-weg"]
 
 
 def test_one_locked_file_does_not_block_the_others(env, monkeypatch):

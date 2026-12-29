@@ -16,9 +16,9 @@ from typing import Any
 
 ACTIVE = ("starting", "running", "retrying")
 FINAL = ("success", "failed", "aborted", "lost", "skipped")
-SCHEMA_VERSION = 1
-
-SCHEMA = """
+# Ein Eintrag je Schema-Version. Bestehende Einträge nie ändern, neue hinten anfügen.
+SCHEMAS = [
+    """
 CREATE TABLE run (
     id               TEXT PRIMARY KEY,
     job              TEXT NOT NULL,
@@ -84,9 +84,45 @@ CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT, WITHOUT R
 
 -- Zuletzt gelesener Stand der Job-Dateien, falls das Netzlaufwerk nicht erreichbar ist
 CREATE TABLE job_file (file TEXT PRIMARY KEY, content TEXT NOT NULL, read_at INTEGER NOT NULL) STRICT, WITHOUT ROWID;
-"""
+""",
+    """
+ALTER TABLE event ADD COLUMN user TEXT NOT NULL DEFAULT '';    -- leer = Hopper selbst
+ALTER TABLE event ADD COLUMN target TEXT NOT NULL DEFAULT '';  -- was sonst betroffen ist, z. B. ein Benutzer
+CREATE INDEX event_kind ON event (kind, at);
+
+CREATE TABLE session (
+    id         TEXT PRIMARY KEY,  -- SHA-256 des Cookies: aus der Datenbank lässt sich keine Sitzung stehlen
+    username   TEXT NOT NULL COLLATE NOCASE,
+    name       TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE webhook_token (
+    job        TEXT PRIMARY KEY COLLATE NOCASE,
+    hash       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- Änderungsverlauf der Job-Dateien
+CREATE TABLE job_version (
+    id      INTEGER PRIMARY KEY,
+    file    TEXT NOT NULL COLLATE NOCASE,
+    at      INTEGER NOT NULL,
+    user    TEXT NOT NULL,        -- leer = außerhalb der Weboberfläche geändert
+    content TEXT                  -- NULL = Datei gelöscht
+) STRICT;
+CREATE INDEX job_version_file ON job_version (file, id);
+INSERT INTO job_version (file, at, user, content) SELECT file, read_at, '', content FROM job_file;
+""",
+]
 
 RUN_JSON = ("error_lines", "parameters", "job_snapshot")
+# Für Listen und Kennzahlen: ohne die Job-Kopie, die macht fast die ganze Größe einer Zeile aus
+RUN_LIST_COLUMNS = (
+    "id, job, trigger, triggered_by, status, queued_at, scheduled_for, started_at, ended_at, exit_code, attempt,"
+    " max_attempts, message, wait_reason, wait_for, expected_ms, warn_text"
+)
 
 
 def _encode(columns: dict[str, Any]) -> dict[str, Any]:
@@ -98,13 +134,13 @@ def _decode(row: sqlite3.Row) -> dict[str, Any]:
 
 
 class Store:
-    """Eine Verbindung. Jeder Thread und jeder Prozess öffnet seine eigene."""
+    """Eine Verbindung, nie von zwei Threads gleichzeitig benutzen. Jeder Prozess öffnet seine eigene."""
 
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         # autocommit: Transaktionen beginnen nur ausdrücklich über transaction()
-        self.db = sqlite3.connect(path, timeout=30, isolation_level=None)
+        self.db = sqlite3.connect(path, timeout=30, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("PRAGMA synchronous = NORMAL")
@@ -112,15 +148,20 @@ class Store:
         self._create_schema()
 
     def _create_schema(self) -> None:
+        if self._schema_version() == len(SCHEMAS):
+            return
         with self.transaction():
-            version = self.db.execute("PRAGMA user_version").fetchone()[0]
-            if version > SCHEMA_VERSION:
+            version = self._schema_version()  # ein anderer Prozess kann schneller gewesen sein
+            if version > len(SCHEMAS):
                 raise RuntimeError(f"{self.path} stammt von einer neueren Hopper-Version (Schema {version}).")
-            if version == 0:
+            for script in SCHEMAS[version:]:
                 # nicht executescript: das würde die offene Transaktion vorher abschließen
-                for statement in _statements(SCHEMA):
+                for statement in _statements(script):
                     self.db.execute(statement)
-                self.db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            self.db.execute(f"PRAGMA user_version = {len(SCHEMAS)}")
+
+    def _schema_version(self) -> int:
+        return self.db.execute("PRAGMA user_version").fetchone()[0]
 
     def close(self) -> None:
         self.db.close()
@@ -181,6 +222,11 @@ class Store:
         sql = f"SELECT * FROM run WHERE {where} ORDER BY queued_at DESC, rowid DESC LIMIT ?"
         return [_decode(r) for r in self.db.execute(sql, [*args, limit])]
 
+    def run_list(self, where: str = "1", args: Iterable[Any] = (), limit: int = -1) -> list[dict[str, Any]]:
+        """Wie runs(), aber nur die Spalten für Listen."""
+        sql = f"SELECT {RUN_LIST_COLUMNS} FROM run WHERE {where} ORDER BY queued_at DESC, rowid DESC LIMIT ?"
+        return [dict(r) for r in self.db.execute(sql, [*args, limit])]
+
     def queued(self) -> list[dict[str, Any]]:
         return self.runs("status = 'queued'")[::-1]  # älteste zuerst
 
@@ -189,8 +235,11 @@ class Store:
 
     # --- Ereignisse und Zustand ---
 
-    def add_event(self, at: int, kind: str, *, job: str = "", run_id: str = "", text: str = "") -> None:
-        self._insert("event", {"at": at, "kind": kind, "job": job, "run_id": run_id, "text": text})
+    def add_event(
+        self, at: int, kind: str, *, job: str = "", run_id: str = "", text: str = "", user: str = "", target: str = ""
+    ) -> None:
+        columns = {"at": at, "kind": kind, "job": job, "run_id": run_id, "text": text, "user": user, "target": target}
+        self._insert("event", columns)
 
     def events(self, limit: int = 300) -> list[dict[str, Any]]:
         return [dict(r) for r in self.db.execute("SELECT * FROM event ORDER BY id DESC LIMIT ?", (limit,))]
@@ -203,6 +252,13 @@ class Store:
         self.db.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (key, json.dumps(value, ensure_ascii=False)))
 
     # --- Job-Dateien ---
+
+    def add_job_version(self, file: str, content: str | None, at: int, user: str) -> None:
+        self._insert("job_version", {"file": file, "content": content, "at": at, "user": user})
+
+    def job_versions(self, file: str, limit: int = 50) -> list[dict[str, Any]]:
+        sql = "SELECT id, at, user, content FROM job_version WHERE file = ? ORDER BY id DESC LIMIT ?"
+        return [dict(r) for r in self.db.execute(sql, (file, limit))]
 
     def job_files(self) -> dict[str, str]:
         return {r["file"]: r["content"] for r in self.db.execute("SELECT file, content FROM job_file")}

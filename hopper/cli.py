@@ -19,11 +19,13 @@ from typing import Any
 
 from . import __version__, runs
 from .clock import duration_text, now_ms, to_local, zone
-from .jobs import Job, JobFolder
+from .job_folder import JobFolder
+from .jobs import Job
 from .logs import decode
 from .server import AlreadyRunning, Server, server_running
 from .settings import Settings
 from .store import FINAL, Store
+from .users import Users
 
 EXIT_USAGE = 2
 EXIT_BLOCKED = 5
@@ -39,6 +41,7 @@ STATUS_TEXT = {
     "lost": "verloren",
     "skipped": "übersprungen",
 }
+ROLE_NAMES = {"leser": "viewer", "bediener": "operator", "admin": "admin"}
 
 
 class CliError(Exception):
@@ -54,13 +57,13 @@ class Cli:
         self.tz = zone(self.settings["timeZone"])
 
     def store(self) -> Store:
-        return Store(self.settings.data / "hopper.db")
+        return Store(self.settings.database)
 
     def clock(self, ms: int) -> str:
         return f"{to_local(ms, self.tz):%d.%m.%Y %H:%M}" if ms else "-"
 
     def jobs(self, store: Store) -> list[Job]:
-        folder = JobFolder(self.settings, store)
+        folder = JobFolder(self.settings, store, readonly=True)
         jobs = folder.read()
         if folder.problem:
             print(f"Warnung: {folder.problem} Es gilt der zuletzt gelesene Stand.", file=sys.stderr)
@@ -83,11 +86,25 @@ class Cli:
 
     def server(self) -> int:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        if not Users(self.settings.root).all():
+            print(
+                "Hinweis: Es gibt noch keinen Benutzer. Anlegen: hopper benutzer <Name> --rolle admin", file=sys.stderr
+            )
         server = Server(self.settings)
         for name in ("SIGINT", "SIGTERM", "SIGBREAK"):  # SIGBREAK: Strg+Pause und Dienst-Stopp unter Windows
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), lambda *_: server.stopping.set())
         server.run()
+        return 0
+
+    def user(self) -> int:
+        password = getpass.getpass("Passwort: ")
+        if password != getpass.getpass("Passwort wiederholen: "):
+            raise CliError("Die Passwörter sind verschieden.")
+        name = self.args.name
+        role = ROLE_NAMES[self.args.rolle]
+        Users(self.settings.root).save(name, name=self.args.anzeigename, role=role, password=password)
+        print(f"Benutzer {name} gespeichert ({self.args.rolle}).")
         return 0
 
     def jobs_list(self) -> int:
@@ -192,7 +209,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="befehl", required=True, metavar="Befehl")
 
-    commands.add_parser("server", help="Planer starten (läuft bis Strg+C)").set_defaults(call=Cli.server)
+    commands.add_parser("server", help="Planer und Weboberfläche starten (läuft bis Strg+C)").set_defaults(
+        call=Cli.server
+    )
+    p = commands.add_parser("benutzer", help="Benutzer anlegen oder ändern, fragt nach dem Passwort")
+    p.add_argument("name")
+    p.add_argument("--rolle", choices=ROLE_NAMES, default="leser")
+    p.add_argument("--anzeigename", default="")
+    p.set_defaults(call=Cli.user)
     commands.add_parser("jobs", help="Jobs mit nächstem Start und Fehlern").set_defaults(call=Cli.jobs_list)
     p = commands.add_parser("naechste", help="nächste Startzeiten")
     p.add_argument("job", nargs="?")

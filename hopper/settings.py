@@ -1,19 +1,31 @@
 """Einstellungen aus config/settings.json, gleiches Format wie im alten Tool.
 
-Unbekannte Schlüssel (z. B. auth, notify, summary) bleiben unbeachtet stehen, damit die Datei
-des alten Tools unverändert übernommen werden kann.
+Unbekannte Schlüssel (z. B. auth für die Anmeldung über Active Directory) bleiben unbeachtet stehen,
+damit die Datei des alten Tools unverändert übernommen werden kann.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .files import read_json
+
 DEFAULTS: dict[str, Any] = {
+    "server": {
+        "address": "*",
+        "port": 8080,
+        "protocol": "http",
+        "certificateSubject": "",
+        "certificateThumbprint": "",
+        "certificateStoreLocation": "LocalMachine",
+        "httpRedirectPort": 0,
+        "sessionHours": 8,
+    },
+    "baseUrl": "http://localhost:8080",  # für Links in Meldungen
     "timeZone": "Europe/Berlin",
     "dataFolder": "data",
     "jobsFolder": "jobs",
@@ -30,7 +42,25 @@ DEFAULTS: dict[str, Any] = {
     "hop": {"home": "%HOP_HOME%", "configFolder": "", "javaHome": "", "javaOptions": "", "runCommand": ""},
     # Netzlaufwerke, die der Dienst selbst verbindet, z. B. {"F:": "\\\\fileserver\\hop"}
     "driveMappings": {},
-}
+    # Morgen-Zusammenfassung der letzten 24 Stunden
+    "summary": {
+        "enabled": False,
+        "time": "07:00",
+        "days": [1, 2, 3, 4, 5],
+        "channels": ["teams", "email"],
+        "teamsChannel": "",
+        "emailTo": [],
+        "skipIfOk": False,
+    },
+    "ui": {"defaultTheme": "system"},  # system, light, dark
+    "eventLog": {"enabled": True, "source": "Hop-Orchestrator"},
+    "notify": {
+        "teams": {"enabled": False},
+        "email": {
+            "enabled": False, "smtpHost": "", "smtpPort": 25, "useSsl": False, "from": "", "to": [], "user": "",
+        },
+    },
+}  # fmt: skip
 
 
 def merge(base: dict, override: dict | None) -> dict:
@@ -54,9 +84,8 @@ def expand_env(value: Any) -> Any:
     return value
 
 
-def read_json(path: Path) -> Any:
-    # utf-8-sig: Windows-Editoren schreiben gern ein BOM an den Anfang
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+def settings_path(root: Path) -> Path:
+    return root / "config" / "settings.json"
 
 
 @dataclass(frozen=True)
@@ -65,13 +94,14 @@ class Settings:
 
     root: Path
     values: dict[str, Any]
+    raw: dict[str, Any]  # wie values, aber %NAME% noch nicht ersetzt: zum Bearbeiten und Speichern
 
     @classmethod
     def load(cls, root: Path | str) -> Settings:
         root = Path(root).resolve()
-        path = root / "config" / "settings.json"
-        raw = read_json(path) if path.exists() else {}
-        return cls(root, expand_env(merge(DEFAULTS, raw)))
+        path = settings_path(root)
+        raw = merge(DEFAULTS, read_json(path) if path.exists() else {})
+        return cls(root, expand_env(raw), raw)
 
     def __getitem__(self, key: str) -> Any:
         return self.values[key]
@@ -79,6 +109,10 @@ class Settings:
     @property
     def data(self) -> Path:
         return self.root / self["dataFolder"]
+
+    @property
+    def database(self) -> Path:
+        return self.data / "hopper.db"
 
     @property
     def jobs_folder(self) -> Path:
