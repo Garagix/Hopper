@@ -1,5 +1,6 @@
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -97,3 +98,23 @@ def test_folder_unreachable_uses_last_state(env):
     folder.report(jobs)
     assert [j.name for j in jobs] == ["a"] and jobs[0].timer
     assert [e["kind"] for e in env.store.events()] == ["jobordner-da", "jobordner-weg"]
+
+
+def test_one_locked_file_does_not_block_the_others(env, monkeypatch):
+    env.job("a")
+    env.job("b")
+    folder = JobFolder(env.settings, env.store)
+    folder.read()
+    env.job("a", description="neu")
+    env.job("b", description="neu")
+    original = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self.name == "a.json":
+            raise PermissionError(13, "gesperrt")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    a, b = folder.read()
+    assert (a["description"], b["description"]) == ("", "neu")
+    assert "a.json" in folder.problem

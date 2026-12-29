@@ -292,8 +292,7 @@ class JobFolder:
         if self._files is None:
             self._files = self.store.job_files()
         try:
-            self._refresh(self._files)
-            problem = ""
+            problem = self._refresh(self._files)
         except OSError as e:
             problem = f"Job-Ordner {self.settings.jobs_folder} ist nicht erreichbar: {e.strerror or e}"
         self.problem = problem
@@ -307,7 +306,7 @@ class JobFolder:
                 text = f"{self.problem} Es gilt der zuletzt gelesene Stand."
                 self.store.add_event(now_ms(), "jobordner-weg", text=text)
             else:
-                self.store.add_event(now_ms(), "jobordner-da", text="Job-Ordner ist wieder erreichbar.")
+                self.store.add_event(now_ms(), "jobordner-da", text="Job-Ordner ist wieder lesbar.")
         current = {j.name: j.errors for j in jobs if j.errors}
         for name, errors in current.items():
             if self._reported_errors.get(name) != errors:
@@ -316,10 +315,12 @@ class JobFolder:
             self.store.add_event(now_ms(), "job-gueltig", job=name)
         self._reported_errors = current
 
-    def _refresh(self, files: dict[str, str]) -> None:
+    def _refresh(self, files: dict[str, str]) -> str:
+        """Liest geänderte Dateien nach. Rückgabe: Fehlertext, falls einzelne Dateien nicht lesbar sind."""
         # is_dir() würde einen Zugriffsfehler verschlucken, iterdir() meldet ihn
         found = {p.name: p for p in self.settings.jobs_folder.iterdir() if p.suffix.lower() == ".json"}
         changed = False
+        problem = ""
         for name, path in found.items():
             try:
                 info = path.stat()
@@ -329,6 +330,10 @@ class JobFolder:
                 content = path.read_text(encoding="utf-8-sig", errors="replace")
             except FileNotFoundError:
                 continue  # gerade gelöscht oder umbenannt, beim nächsten Lesen klar
+            except OSError as e:
+                # eine gesperrte Datei darf die anderen nicht aufhalten
+                problem = f"Job-Datei {name} ist nicht lesbar: {e.strerror or e}"
+                continue
             self._stamps[name] = stamp
             if files.get(name) != content:
                 files[name] = content
@@ -339,3 +344,4 @@ class JobFolder:
             changed = True
         if changed:
             self.store.save_job_files(files, now_ms())
+        return problem
