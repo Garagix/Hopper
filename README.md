@@ -2,7 +2,7 @@
 
 Hopper startet Workflows und Pipelines von Apache Hop nach Zeitplan, in der richtigen Reihenfolge und mit Wiederholung bei Fehlern. Es löst das PowerShell-Tool „Hop-Orchestrator“ ab.
 
-**Stand:** Kern, API, Anmeldung, Weboberfläche und Meldungen sowie API- und DB-Schritte (Schritt 3 von 4). Es fehlt noch: Betrieb als Windows-Dienst.
+**Stand:** Schritt 4 von 4 läuft. Fertig sind Kern, Weboberfläche, Meldungen, API- und DB-Schritte und der Windows-Dienst. Es fehlen noch HTTPS und die Hilfe für den Umzug.
 
 ![Übersicht mit Beispieldaten](docs/uebersicht.png)
 
@@ -74,6 +74,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper laeufe [Job]` | letzte Läufe |
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
+| `hopper dienst einrichten\|status\|entfernen` | Windows-Dienst, siehe unten |
 | `hopper benutzer <Name> --rolle leser\|bediener\|admin` | Benutzer anlegen oder Passwort neu setzen |
 
 Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 übersprungen oder verloren, 5 Server läuft nicht, 124 Zeitlimit.
@@ -92,7 +93,58 @@ Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 �
 
 Hopper liest Änderungen an Jobs und Einstellungen von selbst ein. Nur Adresse und Port (`server`) brauchen einen Neustart.
 
-Hop schreibt seine Audit-Dateien nach `<Hop>\audit`. Einen anderen Ordner legt die Umgebungsvariable `HOP_AUDIT_FOLDER` fest.
+Hop schreibt seine Audit-Dateien nach `data/hop-audit`. Einen anderen Ordner legt die Umgebungsvariable `HOP_AUDIT_FOLDER` fest.
+
+## Betrieb als Windows-Dienst
+
+Der Dienst startet mit dem Server und läuft auch, wenn niemand angemeldet ist. Ein Zusatzprogramm wie NSSM ist nicht nötig.
+
+```mermaid
+sequenceDiagram
+    participant W as Windows (Dienste)
+    participant H as Hopper-Dienst
+    participant L as Hop-Läufe
+    W->>H: Start
+    H->>L: startet Läufe als eigene Prozesse
+    W->>H: Stopp
+    Note over L: laufen weiter
+    W->>H: Start
+    H->>L: erfasst laufende Läufe wieder
+```
+
+Voraussetzung: Python 3.14 ist **für alle Benutzer** installiert, und Hopper liegt außerhalb eines Benutzerprofils, zum Beispiel in `C:\hopper`. In einer PowerShell als Administrator:
+
+```powershell
+$env:HOPPER_ROOT = 'C:\hopper\betrieb'
+C:\hopper\.venv\Scripts\hopper dienst einrichten --konto 'DOMÄNE\svc-hopper'
+Start-Service Hopper
+```
+
+- **Konto:** Am besten ein verwaltetes Dienstkonto (gMSA, Name endet auf `$`), dann fragt niemand nach einem Passwort. Ohne `--konto` nimmt der Dienst sein eigenes Konto `NT SERVICE\Hopper`. Es meldet sich im Netz als Rechner an.
+- **Rechte:** Die Einrichtung gibt dem Konto Schreibrechte auf `config`, `data` und `jobs` und das Recht „Als Dienst anmelden“. Hop, Java und die Hop-Projekte muss es selbst lesen dürfen.
+- **Variablen:** `HOP_HOME` und `JAVA_HOME` müssen Systemvariablen sein, oder die Pfade stehen in den Einstellungen.
+- **Netzlaufwerke:** Ein Dienst sieht Laufwerke aus deiner Anmeldung nicht. Trage sie in `settings.json` ein: `"driveMappings": { "F:": "\\\\fileserver\\hop" }`.
+- **Prüfung:** Administration, Betrieb zeigt, was dem Dienstkonto fehlt.
+- **Absturz:** Windows startet den Dienst nach 10 Sekunden neu, danach nach 1 und 5 Minuten.
+- **Log des Dienstes:** `data/logs/hopper.log`
+- **Aktualisieren:** `Stop-Service Hopper`, `git pull`, `pip install .`, `Start-Service Hopper`. Warte vorher, bis kein Lauf mehr aktiv ist: Ein Lauf nutzt die Dateien, die sich dabei ändern.
+
+### Ereignisanzeige
+
+Wichtige Ereignisse stehen zusätzlich im Windows-Protokoll „Anwendung“, damit die Überwachung der IT reagieren kann. Quelle ist `Hop-Orchestrator` wie im alten Tool, änderbar mit `eventLog.source`. Danach `hopper dienst einrichten` wiederholen.
+
+| ID | Stufe | Ereignis |
+|---|---|---|
+| 1001 | Fehler | Lauf fehlgeschlagen |
+| 1002 | Fehler | Lauf verloren |
+| 1003 | Warnung | Lauf dauert ungewöhnlich lange |
+| 1004 | Warnung | Frist verpasst |
+| 1005 | Warnung | zu lange gewartet, nicht gestartet |
+| 2001 | Warnung | Job-Datei ungültig |
+| 3001 | Fehler | Fehler im Planer oder bei den Meldungen |
+| 3002 | Warnung | Netzlaufwerk nicht verbunden |
+| 3003 | Warnung | Selbstprüfung beim Start hat Fehler gefunden |
+| 3005 | Fehler | Hopper ist nicht gestartet |
 
 ## Weboberfläche
 
@@ -191,5 +243,6 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tes
 | `users.py`, `vault.py`, `connections.py` | Benutzer, Passwörter, Verbindungen |
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
+| `service.py`, `service_main.py`, `eventlog.py` | Windows-Dienst, Ereignisanzeige |
 | `store.py` | SQLite |
 | `runs.py`, `logs.py`, `proc.py`, `drives.py`, `clock.py`, `settings.py`, `cli.py` | Helfer |

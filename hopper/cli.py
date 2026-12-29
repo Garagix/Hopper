@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import __version__, runs
+from . import __version__, runs, service
 from .clock import duration_text, now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
@@ -197,6 +197,31 @@ class Cli:
         print("Abbruch angefordert.")
         return 0
 
+    # --- Windows-Dienst ---
+
+    def service_install(self) -> int:
+        account = service.normal_account(self.args.konto)
+        password = getpass.getpass(f"Passwort von {account}: ") if service.needs_password(account) else ""
+        for hint in service.install(self.settings, self.args.name, account, password):
+            print(f"Hinweis: {hint}", file=sys.stderr)
+        print(f"Dienst {self.args.name} ist eingerichtet. Starten: Start-Service {self.args.name}")
+        return 0
+
+    def service_remove(self) -> int:
+        service.remove(self.settings, self.args.name)
+        print(f"Dienst {self.args.name} ist entfernt. Jobs, Einstellungen und Läufe sind noch da.")
+        return 0
+
+    def service_status(self) -> int:
+        found = service.query(self.args.name)
+        if not found:
+            raise CliError(f"Den Dienst '{self.args.name}' gibt es nicht. Einrichten: hopper dienst einrichten")
+        print(f"Dienst:    {self.args.name}, {'läuft' if found['running'] else 'läuft nicht'}")
+        print(f"Starttyp:  {'automatisch' if found['automatic'] else 'nicht automatisch'}")
+        print(f"Konto:     {found['account']}")
+        print(f"Aufruf:    {found['command']}")
+        return 0 if found["running"] else EXIT_BLOCKED
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hopper", description="Orchestrierung für Apache Hop")
@@ -238,6 +263,18 @@ def _parser() -> argparse.ArgumentParser:
     p = commands.add_parser("stopp", help="Lauf abbrechen")
     p.add_argument("lauf", help="Lauf-ID oder Jobname (dann der letzte Lauf)")
     p.set_defaults(call=Cli.stop)
+
+    p = commands.add_parser("dienst", help="Hopper als Windows-Dienst einrichten")
+    actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
+    p = actions.add_parser("einrichten", help="Dienst anlegen oder ändern (als Administrator)")
+    p.add_argument(
+        "--konto", default="", help="DOMÄNE\\Name, ein gMSA endet auf $ (Standard: eigenes Konto des Dienstes)"
+    )
+    p.set_defaults(call=Cli.service_install)
+    actions.add_parser("entfernen", help="Dienst stoppen und löschen").set_defaults(call=Cli.service_remove)
+    actions.add_parser("status", help="Zustand, Starttyp und Konto").set_defaults(call=Cli.service_status)
+    for p in actions.choices.values():
+        p.add_argument("--name", default=service.NAME, help=f"Name des Dienstes (Standard: {service.NAME})")
     return parser
 
 

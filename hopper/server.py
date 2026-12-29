@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from . import drives, runs
+from . import checks, drives, eventlog, runs
 from .clock import now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
@@ -156,15 +156,27 @@ class Server:
         """Eigener Thread: Ein hängender Mailserver darf den Planer nicht aufhalten."""
         store = Store(self.settings.database)
         notifier = Notifier(store)
+        checked = False
         while not self.stopping.is_set():
             if self.jobs is not None:
                 try:
+                    if not checked:
+                        checked = True
+                        self._check_system(store)
+                    eventlog.transfer(store, self.settings, now_ms())
                     notifier.tick(self.settings, self.jobs, now_ms())
                 except Exception as e:
                     log.exception("Fehler bei den Meldungen")
                     self._report(store, "meldungen-fehler", f"{type(e).__name__}: {e}")
             self.stopping.wait(TICK_SECONDS)
         store.close()
+
+    def _check_system(self, store: Store) -> None:
+        """Einmal nach dem Start: Laufen die Jobs auch, wenn niemand angemeldet ist?"""
+        items = checks.system_check(self.settings, self.jobs or [], self.folder.problem, self.drive_problems)
+        if bad := [f"{i['title']}: {i['detail']}" for i in items if i["status"] == "error"]:
+            store.add_event(now_ms(), "selbstpruefung", text="\n".join(bad))
+            log.warning("Selbstprüfung: %s", " ".join(bad))
 
     def _connect_drives(self, store: Store) -> None:
         problems = drives.connect(self.settings["driveMappings"])

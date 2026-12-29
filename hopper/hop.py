@@ -234,6 +234,8 @@ def hop_command(settings: Settings, tool: str, args: list[str]) -> Command:
         "HOP_OPTIONS": f"{hop['javaOptions']} {UTF8_OPTIONS}".strip(),
         "HOP_WINDOWS_SHELL_ENCODING": "65001",
         "HOP_CONFIG_FOLDER": str(settings.hop_config_folder),
+        # Hop schreibt sonst in seinen eigenen Ordner, und dort darf das Dienstkonto meist nicht schreiben
+        "HOP_AUDIT_FOLDER": os.environ.get("HOP_AUDIT_FOLDER") or str(settings.data / "hop-audit"),
     }
     if hop["javaHome"]:
         env["HOP_JAVA_HOME"] = hop["javaHome"]

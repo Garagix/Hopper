@@ -59,11 +59,11 @@ def _base(settings: Settings) -> str:
     return str(settings["baseUrl"]).rstrip("/")
 
 
-def _job_url(settings: Settings, name: str) -> str:
+def job_url(settings: Settings, name: str) -> str:
     return f"{_base(settings)}/#/jobs/{quote(name, safe='')}"
 
 
-def _run_url(settings: Settings, run_id: str) -> str:
+def run_url(settings: Settings, run_id: str) -> str:
     return f"{_base(settings)}/#/runs/{quote(run_id, safe='')}"
 
 
@@ -73,7 +73,7 @@ def alarm(
     label, color = ALARMS[kind]
     tz = zone(settings["timeZone"])
     message = Message(label, color, job, f"{label}: {job}", text=text)
-    message.links.append(("Job öffnen", _job_url(settings, job)))
+    message.links.append(("Job öffnen", job_url(settings, job)))
     if not run:
         message.sub = platform.node()
         return message
@@ -103,7 +103,7 @@ def alarm(
         lines.append(Line(f"und {count_text(len(steps) - MAX_STEPS, 'weiterer Schritt', 'weitere Schritte')}"))
     message.sections = [("Schritte", lines)]
     message.log = [LOG_TIME.sub("", t) for t in run["error_lines"] if t]
-    message.links.insert(0, ("Lauf öffnen", _run_url(settings, run["id"])))
+    message.links.insert(0, ("Lauf öffnen", run_url(settings, run["id"])))
     return message
 
 
@@ -130,13 +130,13 @@ def summary(settings: Settings, data: dict[str, Any]) -> Message:
         return f"{to_local(ms, tz):%d.%m. %H:%M}"
 
     def run_line(entry: dict[str, Any], text: str) -> Line:
-        return Line(text, entry["job"], _run_url(settings, entry["id"]))
+        return Line(text, entry["job"], run_url(settings, entry["id"]))
 
     sections = [
         ("Fehlgeschlagen", [run_line(p, f"{clock(p['endedAt'])}, {p['message']}") for p in data["problems"]]),
         (
             "Frist verpasst",
-            [Line(m["reason"], m["job"], _job_url(settings, m["job"])) for m in data["deadlineMisses"]],
+            [Line(m["reason"], m["job"], job_url(settings, m["job"])) for m in data["deadlineMisses"]],
         ),
         (
             "Langsamer als üblich",
@@ -146,7 +146,7 @@ def summary(settings: Settings, data: dict[str, Any]) -> Message:
             ],
         ),
         ("Läuft gerade", [run_line(r, f"seit {clock(r['since'])}") for r in data["running"]]),
-        ("Fehlerhafte Jobs", [Line("", name, _job_url(settings, name)) for name in data["invalidJobs"]]),
+        ("Fehlerhafte Jobs", [Line("", name, job_url(settings, name)) for name in data["invalidJobs"]]),
     ]
     problems = [
         text
