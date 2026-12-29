@@ -1,7 +1,7 @@
 // Job anlegen und bearbeiten.
 import { $, $$, api, app, card, confirm, get, head, html, may, options, render, toast, toLines, fromLines, toList, url, when } from './core.js';
 import { MONTHS, planKind, REPEAT_FOR, WEEK_NUMBERS, WEEKDAYS } from './schedule.js';
-import { STEP_TYPES } from './job.js';
+import { DOWN, icon, stepType, UP } from './icons.js';
 
 const PLAN_KINDS = [['none', 'Kein Zeitplan'], ['once', 'Einmalig'], ['daily', 'Täglich'], ['weekly', 'Wöchentlich'], ['monthly', 'Monatlich'], ['cron', 'Cron-Ausdruck']];
 const CRON_EXAMPLES = [['', 'Vorlage wählen'], ['0 6 * * 1-5', 'Mo bis Fr, 06:00'], ['0 2 * * *', 'täglich, 02:00'], ['0 * * * *', 'stündlich'],
@@ -226,9 +226,9 @@ const summary = (s) => s.name || { hop: [s.project, s.file].filter(Boolean).join
 function stepBox(s, i, total, context) {
   return html`<div class="step-box" data-step="${i}">
     <div class="step-head">
-      <button type="button" data-do="toggleStep" data-name="${i}" aria-expanded="${s.open}"><span class="number">${i + 1}</span><span class="label">${summary(s)}</span><span class="type">${STEP_TYPES[s.type]}</span></button>
-      <button type="button" class="small" data-do="moveStep" data-value="-1" data-name="${i}" aria-label="Schritt ${i + 1} nach oben"${i === 0 && html` disabled`}>↑</button>
-      <button type="button" class="small" data-do="moveStep" data-value="1" data-name="${i}" aria-label="Schritt ${i + 1} nach unten"${i === total - 1 && html` disabled`}>↓</button>
+      <button type="button" data-do="toggleStep" data-name="${i}" aria-expanded="${s.open}"><span class="number">${i + 1}</span><span class="label" title="${summary(s)}">${summary(s)}</span><span class="type">${stepType(s.type)}</span></button>
+      <button type="button" class="small" data-do="moveStep" data-value="-1" data-name="${i}" aria-label="Schritt ${i + 1} nach oben"${i === 0 && html` disabled`}>${UP}</button>
+      <button type="button" class="small" data-do="moveStep" data-value="1" data-name="${i}" aria-label="Schritt ${i + 1} nach unten"${i === total - 1 && html` disabled`}>${DOWN}</button>
       <button type="button" class="small" data-do="copyStep" data-name="${i}">Kopieren</button>
       <button type="button" class="small danger" data-do="removeStep" data-name="${i}"${total === 1 && html` disabled`}>Entfernen</button></div>
     ${s.open && html`<div class="step-body">${{ hop: hopFields, http: httpFields, sql: sqlFields }[s.type](s, context)}
@@ -285,7 +285,7 @@ const pairs = (field, title, list) => html`<fieldset><legend>${title}</legend>
 
 // --- Formular ---------------------------------------------------------------------------------
 
-const check = (name, text, on, value = 'on', type = 'checkbox') => html`<label class="check"><input type="${type}" name="${name}" value="${value}"${on && html` checked`}>${text}</label>`;
+const check = (name, text, on, value = 'on', type = 'checkbox') => html`<label class="check"><input type="${type}" name="${name}" value="${value}"${on && html` checked`}><span>${text}</span></label>`;
 const choices = (name, title, items, selected) => html`<fieldset><legend>${title}</legend><div class="choices">${items.map(([v, t]) => check(name, t, selected.includes(v), v))}</div></fieldset>`;
 const number = (name, title, value, hint, max = '') => html`<label>${title}<input type="number" name="${name}" min="0"${max && html` max="${max}"`} value="${value}">${hint && html`<span class="hint">${hint}</span>`}</label>`;
 
@@ -311,7 +311,7 @@ function page(job, name, { jobs, hop, notify, owners }) {
       <label>Environment<select name="environment"></select></label>
       <label>Log-Level<select name="logLevel">${options(LOG_LEVELS, LOG_LEVELS.find(([l]) => l.toLowerCase() === job.logLevel.toLowerCase())?.[0])}</select><span class="hint">Basic reicht meistens.</span></label></div>
       <h3>Schritte</h3><div id="steps"></div>
-      <div class="buttons"><button type="button" data-do="addStep" data-value="hop">Hop-Schritt hinzufügen</button><button type="button" data-do="addStep" data-value="http">API-Schritt hinzufügen</button><button type="button" data-do="addStep" data-value="sql">Datenbank-Schritt hinzufügen</button></div>
+      <div class="buttons"><button type="button" data-do="addStep" data-value="hop">${icon('hop')}Hop-Schritt hinzufügen</button><button type="button" data-do="addStep" data-value="http">${icon('http')}API-Schritt hinzufügen</button><button type="button" data-do="addStep" data-value="sql">${icon('sql')}Datenbank-Schritt hinzufügen</button></div>
       <h3>Parameter für alle Schritte</h3><textarea name="parameters" aria-label="Parameter für alle Schritte" placeholder="NAME=Wert, eine Zeile je Parameter">${toLines(job.parameters)}</textarea>
       <p class="hint">Parameter eines Schritts und Werte beim Start von Hand gehen vor. API- und Datenbank-Schritte setzen den Wert für \${NAME} ein.</p>`)}
     ${card('Wann soll der Job starten?', html`<h3>Nach Zeitplan</h3><div id="plan">

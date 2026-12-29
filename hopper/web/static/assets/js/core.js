@@ -314,7 +314,9 @@ export const count = (n, one, many) => `${n.toLocaleString('de-DE')} ${n === 1 ?
 export const percent = (n) => (n === null ? '–' : `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`);
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-export const jobLink = (name) => html`<a href="#/jobs/${encodeURIComponent(name)}">${name}</a>`;
+/** Lange Namen brechen am Unterstrich um statt mitten im Wort. */
+export const breakable = (name) => String(name).split('_').map((part, i) => html`${i > 0 && html`_<wbr>`}${part}`);
+export const jobLink = (name) => html`<a href="#/jobs/${encodeURIComponent(name)}">${breakable(name)}</a>`;
 export const jobLinks = (names) => names.map((n, i) => html`${i > 0 && ', '}${jobLink(n)}`);
 export const runHref = (id) => `#/runs/${encodeURIComponent(id)}`;
 

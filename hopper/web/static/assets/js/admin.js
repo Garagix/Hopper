@@ -3,6 +3,7 @@ import { $, api, attempt, card, confirm, count, dialog, get, head, html, jobLink
 import { WEEKDAYS } from './schedule.js';
 import { THEMES } from './account.js';
 import { facts } from './job.js';
+import { icon } from './icons.js';
 
 const TABS = {
   connections: ['Verbindungen', connections], notify: ['Benachrichtigungen', notify], users: ['Benutzer', users], hop: ['Hop-Projekte', hop],
@@ -50,7 +51,7 @@ async function connections(view, show) {
     ({ items } = await get('/api/connections'));
     show(card('Verbindungen', html`${items.length ? html`<div class="scroll"><table class="table-wide">
       <thead><tr><th>Name</th><th>Art</th><th>Ziel</th><th>Benutzer</th><th>Benutzt von</th><th></th></tr></thead>
-      <tbody>${items.map((c) => html`<tr><th scope="row">${c.name}</th><td>${c.kindLabel}</td><td>${c.legacy ? html`<span class="error">alte Form, bitte neu erfassen</span>` : c.target}</td><td>${c.user || '–'}</td>
+      <tbody>${items.map((c) => html`<tr><th scope="row">${c.name}</th><td><div class="with-icon">${icon(c.kind === 'http' ? 'http' : 'sql')}<span>${c.kindLabel}</span></div></td><td>${c.legacy ? html`<span class="error">alte Form, bitte neu erfassen</span>` : c.target}</td><td>${c.user || '–'}</td>
         <td>${c.jobs.length ? jobLinks(c.jobs) : 'keinem Job'}</td><td><div class="buttons">
           ${c.kind !== 'http' && html`<button class="small" data-do="test" data-name="${c.name}">Testen</button>`}<button class="small" data-do="edit" data-name="${c.name}">Bearbeiten</button>
           <button class="small danger" data-do="remove" data-name="${c.name}"${c.jobs.length > 0 && html` disabled title="Jobs benutzen diese Verbindung"`}>Entfernen</button></div></td></tr>`)}</tbody></table></div>`

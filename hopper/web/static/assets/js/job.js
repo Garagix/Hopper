@@ -1,10 +1,11 @@
 // Ein Job: letzte Läufe als Raster, Zeitplan und Verlauf der Änderungen.
-import { api, attempt, capital, card, clock, confirm, count, day, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
+import { $, api, attempt, breakable, capital, card, clock, confirm, count, dialog, duration, elapsed, get, head, html, isoDay, jobLinks, kind, may, runHref, segments, toLines, url, when, word } from './core.js';
 import { days, describe, localStamp } from './schedule.js';
 import { setEnabled, startJob } from './actions.js';
 import { runTable } from './runs.js';
+import { CROSS, stepType } from './icons.js';
 
-export const STEP_TYPES = { hop: 'Hop', http: 'API', sql: 'Datenbank' };
+const MINUTE = 60000;
 const ON_ERROR = { continue: 'bei Fehler weiter', ignore: 'Fehler wird ignoriert' };
 const TABS = [['runs', 'Läufe'], ['plan', 'Zeitplan'], ['history', 'Verlauf der Änderungen']];
 
@@ -48,12 +49,14 @@ export default async function job(view, name) {
   };
   await view.refresh(load);
   view.every(10_000, draw);
+  window.addEventListener('resize', draw); // andere Breite, andere Zahl von Läufen
+  view.closers.push(() => window.removeEventListener('resize', draw));
 }
 
 function page(d, tab) {
   const { job } = d;
   return html`
-    ${head(html`${job.name}${!job.enabled && html` <span class="chip">pausiert</span>`}`,
+    ${head(html`${breakable(job.name)}${!job.enabled && html` <span class="chip">pausiert</span>`}`,
       [job.description, job.project && `Hop-Projekt ${job.project}`].filter(Boolean).join(', '), html`
       ${may('admin') && html`<a class="button" href="#/jobs/${encodeURIComponent(job.name)}/bearbeiten">Bearbeiten</a>`}
       ${may('operator') && html`<button data-do="toggle">${job.enabled ? 'Pausieren' : 'Aktivieren'}</button>
@@ -65,9 +68,9 @@ function page(d, tab) {
 }
 
 function runsTab(d) {
-  const recent = d.runs.filter((r) => r.startedAt).slice(0, 14).reverse();
+  const recent = d.runs.filter((r) => r.startedAt).slice(0, fitting()).reverse();
   return html`
-    ${card(recent.length ? `Letzte ${count(recent.length, 'Lauf', 'Läufe')}`.replace('Letzte 1 Lauf', 'Letzter Lauf') : 'Letzte Läufe', recent.length ? grid(d.job, recent) : html`<p class="mut">Der Job ist noch nicht gelaufen.</p>`, { right: html`
+    ${card(recent.length ? `Letzte ${count(recent.length, 'Lauf', 'Läufe')}`.replace('Letzte 1 Lauf', 'Letzter Lauf') : 'Letzte Läufe', recent.length ? grid(recent) : html`<p class="mut">Der Job ist noch nicht gelaufen.</p>`, { right: html`
       <div class="legend"><span><i class="fill-ok"></i>erfolgreich</span><span><i class="fill-bad"></i>fehlgeschlagen</span><span><i class="fill-run"></i>läuft</span><span><i class="outline"></i>übersprungen</span></div>` })}
     <div class="columns">
       ${card('Schritte', html`<ol class="rows">${d.job.steps.map(step)}</ol>`)}
@@ -75,22 +78,51 @@ function runsTab(d) {
     ${d.runs.length > 0 && card('Alle Läufe', html`${runTable(d.runs.slice(0, 10), false)}<p><a href="#/runs?job=${encodeURIComponent(d.job.name)}">Alle Läufe dieses Jobs</a></p>`)}`;
 }
 
-/** Wie Airflow: Zeilen sind Schritte, Spalten die letzten Läufe. So fällt auf, wenn immer derselbe Schritt klemmt. */
-function grid(job, runs) {
-  const longest = Math.max(...runs.map(elapsed), 1);
+/** So viele Läufe passen nebeneinander. Die neuesten sind so immer ohne Schieben zu sehen. */
+const fitting = () => {
+  const names = window.innerWidth <= 640 ? 130 : 220; // Breite der Schrittnamen und mindestens 28 px je Lauf, wie in app.css
+  return Math.min(Math.max(Math.floor(($('#page').clientWidth - 110 - names) / 28), 5), 30);
+};
+
+/** Wie das Raster in Airflow: Spalten sind Läufe, Zeilen sind Schritte. So fällt auf, wenn immer derselbe Schritt klemmt. */
+function grid(runs) {
+  const axis = timeAxis(Math.max(...runs.map(elapsed), 1000));
   const rows = Math.max(...runs.map((r) => r.steps.length));
   // Beschriftung vom neuesten Lauf: Die Schritte können sich seither geändert haben
   const labels = Array.from({ length: rows }, (_, i) => runs.findLast((r) => r.steps[i])?.steps[i].label);
-  const sameDay = (r, i) => i > 0 && isoDay(runs[i - 1].startedAt) === isoDay(r.startedAt);
-  return html`<div class="scroll"><div class="grid">
-    <div class="grid-row grid-bars"><span class="mut">Dauer</span>${runs.map((r) => html`<a href="${runHref(r.id)}" title="${when(r.startedAt)}, ${word(r.status)}">${duration(elapsed(r))}
-      <i class="fill-${kind(r.status)}" data-style="height:${Math.round((56 * elapsed(r)) / longest)}px"></i></a>`)}</div>
-    ${labels.map((label, i) => html`<div class="grid-row"><span title="${label}">${i + 1}. ${label}</span>${runs.map((r) => {
-      const status = r.steps[i]?.status;
-      return html`<a href="${runHref(r.id)}" aria-label="${when(r.startedAt)}, Schritt ${i + 1}: ${status ? word(status) : 'gab es nicht'}">
-        ${status && html`<span class="cell fill-${kind(status)}">${kind(status) === 'bad' && '×'}</span>`}</a>`;
-    })}</div>`)}
-    <div class="grid-row"><span class="mut">Start</span>${runs.map((r, i) => html`<span>${sameDay(r, i) ? clock(r.startedAt) : day(r.startedAt, undefined)}</span>`)}</div></div></div>`;
+  const starts = startLabels(runs);
+  return html`<div class="grid ${starts.withTime && 'with-time'}">
+    <div class="grid-lines" aria-hidden="true">${axis.ticks.map((t) => html`<i data-style="bottom:${t.at}%"></i>`)}</div>
+    <div class="grid-names"><div class="grid-axis" aria-hidden="true"><b>${axis.unit}</b>${axis.ticks.map((t) => html`<span data-style="bottom:${t.at}%">${t.value}</span>`)}</div>
+      ${labels.map((label) => html`<div class="grid-name" title="${label}">${label}</div>`)}</div>
+    ${runs.map((r, c) => {
+      const text = `${capital(when(r.startedAt))}, ${duration(elapsed(r))}, ${word(r.status)}`;
+      const failed = r.steps.findIndex((s) => kind(s.status) === 'bad');
+      return html`<a class="grid-run" href="${runHref(r.id)}" title="${text}" aria-label="${text}${failed >= 0 && `, Schritt ${failed + 1} fehlgeschlagen`}">
+        <span class="grid-bar"><i class="fill-${kind(r.status)}" data-style="height:${(100 * elapsed(r)) / axis.top}%"></i></span>
+        ${labels.map((label, i) => {
+          const status = r.steps[i]?.status;
+          return html`<span class="grid-cell" title="${text}\n${label}: ${status ? word(status) : 'gab es nicht'}">${status && html`<i class="cell fill-${kind(status)}">${kind(status) === 'bad' && CROSS}</i>`}</span>`;
+        })}<span class="grid-start">${starts.labels[c]}</span></a>`;
+    })}
+    <div class="grid-rest" aria-hidden="true"><span class="grid-bar"></span>${labels.map(() => html`<span class="grid-cell"></span>`)}</div></div>`;
+}
+
+/** Dauer-Achse mit runden Werten: höchstens vier Abschnitte, die Einheit steht einmal im Titel. */
+function timeAxis(longest) {
+  const [unit, size, steps] = longest < 2 * MINUTE ? ['Sekunden', 1000, [1, 2, 5, 10, 15, 30]]
+    : longest < 180 * MINUTE ? ['Minuten', MINUTE, [1, 2, 5, 10, 15, 30, 45]]
+      : ['Stunden', 60 * MINUTE, [1, 2, 3, 6, 12, 24]];
+  const step = steps.find((n) => n * size * 4 >= longest) ?? Math.ceil(longest / size / 4);
+  const parts = Math.ceil(longest / size / step);
+  return { unit, top: parts * step * size, ticks: Array.from({ length: parts + 1 }, (_, i) => ({ value: i * step, at: (100 * i) / parts })) };
+}
+
+/** Jeder Lauf trägt sein eigenes Datum. Die Uhrzeit kommt dazu, sobald ein Tag mehrere Läufe hat. */
+function startLabels(runs) {
+  const dates = runs.map((r) => isoDay(r.startedAt).split('-'));
+  const withTime = new Set(dates.map(String)).size < runs.length;
+  return { withTime, labels: runs.map((r, i) => `${dates[i][2]}.${dates[i][1]}.${withTime ? ` ${clock(r.startedAt)}` : ''}`) };
 }
 
 function step(s, i) {
@@ -98,7 +130,7 @@ function step(s, i) {
   const notes = [ON_ERROR[s.onError], s.connection && `Verbindung ${s.connection}`, s.project && `Projekt ${s.project}`, s.environment && `Environment ${s.environment}`,
     s.runConfig, toLines(s.parameters).replaceAll('\n', ', ')].filter(Boolean).join(', ');
   return html`<li><span class="number">${i + 1}</span><div class="grow">${s.name && html`<b>${s.name}</b>`}<div class="${s.name && 'mut small'} mono">${file}</div>
-    ${notes && html`<div class="mut small">${notes}</div>`}</div><span class="mut small">${STEP_TYPES[s.type] ?? s.type}</span></li>`;
+    ${notes && html`<div class="mut small">${notes}</div>`}</div><span class="mut small">${stepType(s.type)}</span></li>`;
 }
 
 export const facts = (items) => html`<dl class="facts">${items.filter(([, v]) => v).map(([k, v]) => html`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;

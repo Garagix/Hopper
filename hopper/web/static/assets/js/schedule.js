@@ -1,5 +1,6 @@
 // Zeitpläne in Worten.
-import { html } from './core.js';
+import { breakable, html } from './core.js';
+import { icon } from './icons.js';
 
 export const WEEKDAYS = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [7, 'So']];
 export const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'].map((m, i) => [i + 1, m]);
@@ -65,6 +66,6 @@ function cronText(cron) {
 }
 
 export const jobTrigger = (job) => {
-  const parts = [describe(job), job.after.length ? `nach ${job.after.join(' oder ')}` : '', job.webhook ? 'Webhook' : ''].filter(Boolean);
-  return parts.length ? parts.map((p, i) => html`${i > 0 && html`<br>`}${p}`) : 'nur von Hand';
+  const parts = [['cron', describe(job)], ['after', job.after.length > 0 && html`nach ${job.after.map((n, i) => html`${i > 0 && ' oder '}${breakable(n)}`)}`], ['webhook', job.webhook && 'Webhook']].filter(([, text]) => text);
+  return (parts.length ? parts : [['manual', 'nur von Hand']]).map(([name, text]) => html`<div class="with-icon">${icon(name)}<span>${text}</span></div>`);
 };

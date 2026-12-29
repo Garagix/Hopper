@@ -56,8 +56,8 @@ function page(d, plan, state) {
     ${d.problem && html`<div class="banner bad" role="alert"><b>Der Job-Ordner ist nicht erreichbar</b><div>${d.problem} Es gilt der zuletzt gelesene Stand.</div></div>`}
     ${mine && !d.jobs && html`<div class="banner">Dir ist noch kein Job zugeordnet. Ein Admin trägt dich im Job unter „Verantwortlich“ ein.</div>`}
     <div class="kpis">
-      ${kpi('Offene Fehler', d.redJobs.length, d.redJobs.length === 1 ? 'Job' : 'Jobs', 'Letzter Lauf fehlgeschlagen', d.redJobs.length > 0)}
-      ${kpi('Läuft jetzt', d.running.length, `von ${count(d.maxParallelRuns, 'Platz', 'Plätzen')}`, slow.length ? `${count(slow.length, 'Lauf', 'Läufe')} länger als üblich` : d.queued.length ? `${count(d.queued.length, 'Lauf wartet', 'Läufe warten')}` : 'alle im üblichen Rahmen')}
+      ${kpi('Offene Fehler', d.redJobs.length, d.redJobs.length === 1 ? 'Job' : 'Jobs', d.redJobs.length ? 'Letzter Lauf fehlgeschlagen' : 'kein Job mit Fehler', d.redJobs.length > 0)}
+      ${kpi('Läuft jetzt', d.running.length, `von ${count(d.maxParallelRuns, 'Platz', 'Plätzen')}`, slow.length ? `${count(slow.length, 'Lauf', 'Läufe')} länger als üblich` : d.queued.length ? `${count(d.queued.length, 'Lauf wartet', 'Läufe warten')}` : d.running.length ? 'alle im üblichen Rahmen' : 'gerade kein Lauf')}
       ${kpi('Fristen heute', deadlines.filter((f) => f.state === 'ok').length, `von ${deadlines.length} erfüllt`, missed ? `${missed} verpasst` : 'keine verpasst', missed > 0)}
       ${kpi('Erfolgsquote, 7 Tage', percent(d.successRate), '', d.runs7d ? `${d.success7d} von ${count(d.runs7d, 'Lauf', 'Läufen')}` : 'noch keine Läufe')}
     </div>
@@ -80,7 +80,7 @@ const kpi = (title, value, unit, note, bad = false) => html`<div class="card kpi
 
 function attention(d) {
   const other = d.deadlinesToday.filter((f) => f.state === 'missed' && !d.redJobs.includes(f.job));
-  if (!d.attention.length && !other.length && !d.jobsInvalid) return html`<p class="mut">Nichts offen. Alle Jobs sind zuletzt erfolgreich gelaufen.</p>`;
+  if (!d.attention.length && !other.length && !d.jobsInvalid) return html`<p class="mut">Nichts offen.</p>`;
   return html`<ul class="rows">
     ${d.attention.map((a) => html`<li><div class="grow"><div class="title">${jobLink(a.job)}${chip(a.status)}</div>
       <div class="note">${capital(when(a.endedAt))}${a.failedStep !== null && `, Schritt ${a.failedStep + 1}`}${a.reason && `: ${plainLine(a.reason)}`}${a.deadlineMissed && html`<br>Frist verpasst`}</div></div>
