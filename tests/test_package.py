@@ -22,9 +22,9 @@ pytestmark = pytest.mark.skipif(not (PACKAGE and WINDOWS_ADMIN), reason="HOPPER_
 
 # Wie auf einem Server ohne git und Python: nur Windows selbst im Suchpfad
 SYSTEM = os.environ.get("SYSTEMROOT", "")
-BARE = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "UV_", "VIRTUAL_ENV"))} | {
-    "PATH": rf"{SYSTEM}\System32;{SYSTEM};{SYSTEM}\System32\WindowsPowerShell\v1.0"
-}
+BARE = {
+    k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "UV_", "VIRTUAL_ENV", "PSMODULEPATH"))
+} | {"PATH": rf"{SYSTEM}\System32;{SYSTEM};{SYSTEM}\System32\WindowsPowerShell\v1.0"}
 
 
 def call(*command):
@@ -105,7 +105,9 @@ def test_install_update_and_back(target):
 def test_program_folder_is_protected(target):
     env, _, _, install = target
     assert install()[0] == 0
-    rights = powershell(f"(Get-Acl '{env.root}\\programm').Access | ForEach-Object {{ $_.FileSystemRights }}")
+    query = f"(Get-Acl '{env.root}\\programm').Access | ForEach-Object {{ $_.FileSystemRights }}"
+    code, rights = call("powershell", "-NoProfile", "-Command", query)
+    assert code == 0
     assert sorted(line.split(",")[0] for line in rights.splitlines()) == [
         "FullControl",
         "FullControl",
