@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from . import https, service
+from . import archive, https, service
 from .hop import WINDOWS, HopConfig, HopError, account, folder_problem
 from .jobs import Job
 from .projects import used_projects
@@ -64,6 +64,8 @@ def system_check(
 
     free = shutil.disk_usage(settings.data).free / 1024**3
     add("Speicherplatz", "ok" if free > MIN_FREE_GB else "warn", f"{free:.0f} GB frei auf {settings.data}")
+
+    add("Archiv der Datenbank", *archive.check(settings))
 
     notify = settings["notify"]
     channels = [label for key, label in (("teams", "Teams"), ("email", "E-Mail")) if notify[key]["enabled"]]

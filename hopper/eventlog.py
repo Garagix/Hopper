@@ -30,6 +30,7 @@ EVENTS = {
     "laufwerk-fehler": ("warning", 3002),
     "selbstpruefung": ("warning", 3003),
     "zertifikat": ("warning", 3004),
+    "archiv-fehler": ("warning", 3006),
 }
 START_FAILED = 3005
 MAX_AGE = DAY / 2

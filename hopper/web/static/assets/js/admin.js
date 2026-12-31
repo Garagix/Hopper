@@ -295,6 +295,10 @@ async function settings(view, show) {
         <label>Gleichzeitige Läufe<input name="maxParallelRuns" type="number" min="1" max="20" value="${s.maxParallelRuns}"><span class="hint">Jeder Hop-Lauf braucht eigenen Arbeitsspeicher</span></label>
         <label>Läufe aufbewahren, in Tagen<input name="retentionDays" type="number" min="0" value="${s.retentionDays}"><span class="hint">0 = für immer</span></label>
         <label>Farben<select name="defaultTheme">${options(THEMES, s.ui.defaultTheme)}</select><span class="hint">Für alle, die nichts Eigenes gewählt haben</span></label></div><button class="primary">Speichern</button></form>`)}
+      ${card('Archiv der Datenbank', html`<form data-form="archive"><p class="hint">Jede Nacht um 03:00 Uhr entsteht eine geprüfte Kopie, ohne den Betrieb anzuhalten. Die erste Kopie jedes Monats bleibt für immer.</p><br>
+        ${tick('enabled', 'Jede Nacht archivieren', s.archive.enabled)}<br><div class="fields">
+        <label>Ordner<input name="folder" value="${s.archive.folder}"><span class="hint">Am besten auf einem anderen Laufwerk oder einer Freigabe</span></label>
+        <label>Tageskopien aufbewahren, in Tagen<input name="keepDays" type="number" min="1" value="${s.archive.keepDays}"></label></div><button class="primary">Speichern</button></form>`)}
       ${card('Zeitgrenzen für alle Jobs', html`<form data-form="limits"><div class="fields">${LIMITS.map(([k, t, hint]) => html`<label>${t}<input name="${k}" type="number" min="0" step="${k === 'unusualFactor' ? '0.1' : '1'}" value="${s.limits[k]}">${hint && html`<span class="hint">${hint}</span>`}</label>`)}</div><button class="primary">Speichern</button></form>`)}
       ${card('Apache Hop', html`<form data-form="hop"><div class="fields">
         <label>Installationsordner<input name="home" value="${s.hop.home}">${resolved(s.hop.home, r.hop.home)}<span class="hint">Ordner mit hop-run.bat</span></label><label>Java-Optionen<input name="javaOptions" value="${s.hop.javaOptions}"></label>
@@ -303,6 +307,7 @@ async function settings(view, show) {
   };
   onSubmit(view, {
     general: async (f) => { await saveSettings({ baseUrl: f.baseUrl.value.trim(), timeZone: f.timeZone.value.trim(), maxParallelRuns: Number(f.maxParallelRuns.value), retentionDays: Number(f.retentionDays.value), ui: { ...data.settings.ui, defaultTheme: f.defaultTheme.value } }); await load(); },
+    archive: async (f) => { await saveSettings({ archive: { enabled: f.enabled.checked, folder: f.folder.value.trim(), keepDays: Number(f.keepDays.value) } }); await load(); },
     limits: async (f) => { await saveSettings({ limits: { ...data.settings.limits, ...Object.fromEntries(LIMITS.map(([k]) => [k, Number(f[k].value) || 0])) } }); await load(); },
     hop: async (f) => { await saveSettings({ hop: { ...data.settings.hop, ...Object.fromEntries(['home', 'javaOptions', 'javaHome', 'configFolder'].map((k) => [k, f[k].value.trim()])) } }); await load(); },
   });

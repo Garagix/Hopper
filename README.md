@@ -74,6 +74,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper laeufe [Job]` | letzte Läufe |
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
+| `hopper archiv jetzt\|zurueckholen` | Datenbank archivieren, siehe unten |
 | `hopper umzug <alter Ordner> [Job …]` | Jobs vom alten Tool übernehmen, siehe unten |
 | `hopper dienst einrichten\|status\|umstellen\|entfernen` | Windows-Dienst, siehe unten |
 | `hopper https antrag\|zertifikat\|selbst\|status\|aus` | HTTPS, siehe unten |
@@ -92,6 +93,24 @@ Exit-Codes: 0 erfolgreich, 1 fehlgeschlagen, 2 Aufruf falsch, 3 abgebrochen, 4 �
   data/hopper.db         Läufe, Warteschlange, Protokoll. Muss auf einer lokalen Platte liegen
   data/runs/<Tag>/<Lauf>/run.log
 ```
+
+### Archiv der Datenbank
+
+Jede Nacht um 03:00 Uhr legt Hopper eine vollständige, geprüfte Kopie von `hopper.db` an, ohne den Betrieb anzuhalten. Kurz danach löscht das Aufräumen Läufe, die älter als 90 Tage sind (`retentionDays`).
+
+```mermaid
+flowchart LR
+    D[(hopper.db<br/>letzte 90 Tage)] -->|jede Nacht 03:00| T[Tageskopien<br/>14 Tage]
+    T -->|erste im Monat| M[Monatskopien<br/>für immer]
+    M -->|hopper archiv zurueckholen| D
+```
+
+- **Ordner und Dauer:** Administration, Einstellungen. Voreingestellt ist `data/archiv`. Gegen einen Plattenschaden hilft nur ein anderes Laufwerk oder eine Freigabe, auf der das Dienstkonto schreiben darf.
+- **Sofort:** `hopper archiv jetzt`, mit `--ordner` auch woandershin. Diese Kopien löscht Hopper nie.
+- **Ansehen:** Jede Kopie ist eine einzelne SQLite-Datei, lesbar zum Beispiel mit dem DB Browser for SQLite.
+- **Zurückholen:** Dienst stoppen, `hopper archiv zurueckholen <Datei>`, Dienst starten. Was damals wartete oder lief, startet nicht noch einmal. Die bisherige Datenbank bleibt als `hopper-ersetzt-….db` liegen.
+- **Nicht enthalten:** die Logs in `data/runs` und die Ordner `config` und `jobs`. Für ein vollständiges Backup diese Ordner mitsichern. Bitte `hopper.db` nicht im laufenden Betrieb kopieren, die neuesten Änderungen stehen in einer Nebendatei.
+- **Fehler:** stehen im Protokoll, in der Ereignisanzeige (3006) und unter Administration, Betrieb. Hopper versucht es stündlich wieder.
 
 Hopper liest Änderungen an Jobs und Einstellungen von selbst ein. Nur Adresse und Port (`server`) brauchen einen Neustart.
 
@@ -198,6 +217,7 @@ Wichtige Ereignisse stehen zusätzlich im Windows-Protokoll „Anwendung“, dam
 | 3003 | Warnung | Selbstprüfung beim Start hat Fehler gefunden |
 | 3004 | Warnung | HTTPS-Zertifikat läuft in weniger als 21 Tagen ab |
 | 3005 | Fehler | Hopper ist nicht gestartet |
+| 3006 | Warnung | Datenbank ließ sich nicht archivieren |
 
 ## Umzug vom alten Tool
 
@@ -338,6 +358,7 @@ Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tes
 | `stats.py`, `checks.py`, `projects.py`, `settings_edit.py` | Auswertungen, Systemprüfung, Hop-Projekte, Einstellungen ändern |
 | `hop.py` | Hop-Projekte und Aufruf von `hop-run` |
 | `service.py`, `service_main.py`, `eventlog.py` | Windows-Dienst, Ereignisanzeige |
+| `archive.py` | Archiv der Datenbank |
 | `https.py` | Zertifikate, Umleitung von http |
 | `migrate.py` | Umzug vom alten Tool |
 | `store.py` | SQLite |
