@@ -31,6 +31,8 @@ DEFAULTS: dict[str, Any] = {
     "jobsFolder": "jobs",
     "maxParallelRuns": 3,
     "retentionDays": 90,
+    # Nächtliche Kopie der Datenbank. Die erste jedes Monats bleibt immer, die übrigen keepDays Tage
+    "archive": {"enabled": True, "folder": "data/archiv", "keepDays": 14},
     # Laufzeit-Wächter: Standard für Jobs, die selbst nichts angeben (0 = aus)
     "limits": {
         "maxRunMinutes": 0,
@@ -113,6 +115,10 @@ class Settings:
     @property
     def database(self) -> Path:
         return self.data / "hopper.db"
+
+    @property
+    def archive_folder(self) -> Path:
+        return self.root / self["archive"]["folder"]
 
     @property
     def jobs_folder(self) -> Path:

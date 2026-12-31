@@ -17,13 +17,13 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import __version__, https, runs, service
+from . import __version__, archive, https, runs, service
 from .clock import duration_text, now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
 from .logs import decode
 from .migrate import Group, Migration
-from .server import AlreadyRunning, Server, server_running
+from .server import AlreadyRunning, Server, server_running, single_instance
 from .settings import Settings
 from .store import FINAL, Store
 from .users import Users
@@ -201,6 +201,23 @@ class Cli:
         print("Abbruch angefordert.")
         return 0
 
+    # --- Archiv ---
+
+    def archive_now(self) -> int:
+        target = archive.create_now(self.settings, self.args.ordner)
+        print(f"Datenbank archiviert: {target} ({target.stat().st_size / 1e6:.1f} MB)")
+        return 0
+
+    def archive_restore(self) -> int:
+        with single_instance(self.settings.data):  # der Server darf nicht laufen
+            print(f"Die Datenbank wird ersetzt durch {self.args.datei}. Neuere Läufe sind danach nicht mehr zu sehen.")
+            if not self.args.ja and input("Jetzt ersetzen? [j/N] ").strip().lower() not in ("j", "ja"):
+                print("Nichts geändert.")
+                return 0
+            replaced = archive.restore(self.settings, self.args.datei)
+        print("Fertig." + (f" Die bisherige Datenbank liegt in {replaced}." if replaced else ""))
+        return 0
+
     # --- Umzug vom alten Tool ---
 
     def migrate(self) -> int:
@@ -372,6 +389,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--einstellungen", action="store_true", help="Einstellungen, Benutzer und Verbindungen übernehmen")
     p.add_argument("--port", type=int, default=8081, help="Port von Hopper, solange beide laufen (Standard: 8081)")
     p.set_defaults(call=Cli.migrate)
+    p = commands.add_parser("archiv", help="Datenbank sofort archivieren oder aus dem Archiv zurückholen")
+    actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
+    p = actions.add_parser("jetzt", help="sofort eine Kopie anlegen, auch im laufenden Betrieb")
+    p.add_argument("--ordner", type=Path, help="anderer Ordner als in den Einstellungen")
+    p.set_defaults(call=Cli.archive_now)
+    p = actions.add_parser("zurueckholen", help="Datenbank durch eine Kopie ersetzen, bei gestopptem Hopper")
+    p.add_argument("datei", type=Path)
+    p.add_argument("--ja", action="store_true", help="nicht nachfragen")
+    p.set_defaults(call=Cli.archive_restore)
     p = commands.add_parser("https", help="HTTPS einrichten, wirkt nach einem Neustart von Hopper")
     actions = p.add_subparsers(dest="aktion", required=True, metavar="Aktion")
     p = actions.add_parser("antrag", help="Zertifikat bei der IT beantragen, der Schlüssel bleibt hier")

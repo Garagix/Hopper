@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from . import checks, drives, eventlog, https, runs
+from . import archive, checks, drives, eventlog, https, runs
 from .clock import now_ms, to_local, zone
 from .job_folder import JobFolder
 from .jobs import Job
@@ -23,7 +23,9 @@ from .web.server import WebServer
 
 TICK_SECONDS = 2
 READ_SECONDS = 10
+ARCHIVE_TIME = "03:00"  # vor dem Aufräumen
 CLEANUP_TIME = "03:15"
+ARCHIVE_RETRY_SECONDS = 3600
 
 log = logging.getLogger("hopper")
 
@@ -92,6 +94,7 @@ class Server:
             store.add_event(now_ms(), "server-start")
             threading.Thread(target=self._watch_files, name="jobs", daemon=True).start()
             threading.Thread(target=self._send_messages, name="meldungen", daemon=True).start()
+            threading.Thread(target=self._archive_nightly, name="archiv", daemon=True).start()
             web.start()
             log.info("Hopper läuft auf %s. Ordner: %s", web.url, self.settings.root)
             try:
@@ -209,6 +212,37 @@ class Server:
                 store.add_event(now_ms(), kind, text=text)
         except Exception:
             log.exception("Der Fehler ließ sich nicht ins Protokoll schreiben")
+
+    def _archive_nightly(self) -> None:
+        """Eigener Thread: Ein hängendes Netzlaufwerk darf den Planer nicht aufhalten."""
+        store = Store(self.settings.database)
+        while not self.stopping.is_set():
+            pause = 30
+            try:
+                self._archive_if_due(store)
+            except Exception as e:
+                log.exception("Fehler beim Archivieren")
+                text = f"Die Datenbank ließ sich nicht archivieren: {e}"
+                if store.get_state("archive_error") != text:  # bei jedem Versuch derselbe Fehler: einmal genügt
+                    store.set_state("archive_error", text)
+                    store.add_event(now_ms(), "archiv-fehler", text=text)
+                pause = ARCHIVE_RETRY_SECONDS
+            self.stopping.wait(pause)
+        store.close()
+
+    def _archive_if_due(self, store: Store) -> None:
+        local = to_local(now_ms(), zone(self.settings["timeZone"]))
+        today = local.date().isoformat()
+        if (
+            not self.settings["archive"]["enabled"]
+            or f"{local:%H:%M}" < ARCHIVE_TIME
+            or store.get_state("archived") == today
+        ):
+            return
+        target = archive.create_nightly(self.settings, local.date())
+        store.set_state("archived", today)
+        store.set_state("archive_error", "")
+        log.info("Datenbank archiviert: %s", target)
 
     def _clean_up_daily(self, store: Store) -> None:
         local = to_local(now_ms(), zone(self.settings["timeZone"]))

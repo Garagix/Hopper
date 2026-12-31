@@ -18,7 +18,9 @@ from .settings import DEFAULTS, Settings, merge, settings_path
 
 THEMES = ("system", "light", "dark")
 CHANNELS = ("teams", "email")
-EDITABLE = ("baseUrl", "timeZone", "maxParallelRuns", "retentionDays", "hop", "notify", "ui", "summary", "limits")
+EDITABLE = (
+    "baseUrl", "timeZone", "maxParallelRuns", "retentionDays", "archive", "hop", "notify", "ui", "summary", "limits",
+)  # fmt: skip
 MAIL_ADDRESS = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+")
 
 
@@ -80,6 +82,14 @@ def update(settings: Settings, body: dict[str, Any], teams_channels: list[str]) 
     if not 1 <= new["maxParallelRuns"] <= 20:
         raise UserError("maxParallelRuns: 1 bis 20.")
     new["retentionDays"] = _whole_number(new["retentionDays"], "retentionDays")
+    archive = new["archive"]
+    archive["enabled"] = bool(archive["enabled"])
+    archive["folder"] = str(archive["folder"]).strip()
+    if not archive["folder"]:
+        raise UserError("Archiv: Bitte einen Ordner angeben.")
+    archive["keepDays"] = _whole_number(archive["keepDays"], "Archiv: Tageskopien aufbewahren")
+    if archive["keepDays"] < 1:
+        raise UserError("Archiv: Tageskopien mindestens 1 Tag aufbewahren.")
     try:
         zone(str(new["timeZone"]))
     except ZoneInfoNotFoundError, ValueError, OSError:
