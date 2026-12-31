@@ -72,11 +72,11 @@ jobs:
           uv run pytest tests/test_package.py -rs
       - uses: actions/upload-artifact@v7
         with:
+          name: paket
           path: dist/hopper-*.zip
-          archive: false
+          if-no-files-found: error
 
   veroeffentlichen: # nach jedem Merge ein Release mit dem getesteten Paket
-    if: github.event_name == 'push'
     needs: [test, datenbanken, paket]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,9 +88,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          name: paket
           path: dist
-          merge-multiple: true
-      - run: |
+      - run: ls -l dist/hopper-*.zip
+      - if: github.event_name == 'push'
+        run: |
           file=$(ls dist/hopper-*.zip)
           version=$(basename "$file" .zip)
           gh release create "$version" "$file" --target "$GITHUB_SHA" --title "Hopper ${version#hopper-}" --generate-notes
