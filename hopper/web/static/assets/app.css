@@ -92,7 +92,7 @@ legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; colo
 /* --- Rahmen --- */
 .shell { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); min-height: 100vh; --rail: 232px; }
 .side { position: sticky; top: 0; height: 100vh; height: 100dvh; padding: 20px 12px 12px; display: flex; flex-direction: column; gap: 20px; background: var(--side); color: #fff; overflow-y: auto; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 0 12px; font-weight: 700; font-size: 19px; color: #fff; text-decoration: none; }
+.brand { display: grid; grid-template-columns: 34px 1fr; align-items: center; column-gap: 12px; padding: 0 12px; line-height: 1.2; font-weight: 700; font-size: 19px; color: #fff; text-decoration: none; }
 .brand:hover { color: #fff; }
 .side nav { display: flex; flex-direction: column; gap: 4px; }
 .side nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-radius: 8px; color: var(--side-ink); font-weight: 500; text-decoration: none; }
@@ -105,7 +105,8 @@ legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; colo
 .badge, .avatar, .number { display: grid; place-items: center; flex: none; line-height: 1; font-weight: 700; text-box: trim-both cap alphabetic; }
 .badge { margin-left: auto; height: 22px; min-width: 22px; padding: 0 7px; border-radius: 11px; background: #7ba9f7; color: #0c1624; font-size: 11px; }
 .badge.bad { background: #ff9ea3; color: #3a0b0e; }
-.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--side-ink); }
+.brand img { grid-row: span 2; }
+.side-foot { margin-top: auto; }
 .user { width: 100%; min-height: 56px; padding: 8px 10px; justify-content: flex-start; gap: 11px; border: 0; background: none; color: #fff; text-align: left; }
 .user:hover, .shell:has(#account-menu:popover-open) .user { background: rgb(255 255 255 / 9%); color: #fff; }
 .avatar { width: 36px; height: 36px; border-radius: 36px; background: var(--side-on); font-size: 14px; }
@@ -118,8 +119,9 @@ legend { padding: 0; margin-bottom: 4px; font-size: 13px; font-weight: 600; colo
 .menu-head small { font-size: 13px; color: var(--mut); }
 #account-menu a, #account-menu button { display: flex; align-items: center; justify-content: flex-start; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: 500 14px Inter, "Segoe UI", sans-serif; text-decoration: none; }
 #account-menu a:hover, #account-menu button:hover { background: var(--soft); }
-#live { display: flex; align-items: center; gap: 8px; padding: 0 14px; }
-#live::before { content: ""; width: 9px; height: 9px; border-radius: 9px; background: var(--off); }
+/* Zustand von Hopper, deshalb beim Namen und nicht beim Benutzer */
+#live { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--side-ink); }
+#live::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 7px; background: var(--off); }
 #live.on::before { background: #5fd08f; }
 #live.off::before { background: #ff8086; }
 #live.off { color: #ffb0b4; font-weight: 600; }
@@ -358,24 +360,27 @@ td .buttons { flex-wrap: nowrap; gap: 6px; justify-content: flex-end; }
 @media (max-width: 1180px) {
   .shell { --rail: 92px; }
   .side { padding: 16px 8px 10px; gap: 16px; }
-  .brand { padding: 0; justify-content: center; }
-  .brand span, .who { display: none; }
+  .brand { padding: 0; grid-template-columns: auto; justify-items: center; row-gap: 8px; }
+  .brand img { grid-row: auto; }
+  .brand-name, .who { display: none; }
+  #live.off::before { display: none; }
   .side nav a { position: relative; flex-direction: column; justify-content: center; gap: 4px; min-height: 60px; padding: 6px 2px; font-size: 12px; }
   .side nav a > span { max-width: 100%; }
   .side nav [data-nav=admin] > span { font-size: 0; }
   .side nav [data-nav=admin] > span::after { content: "Admin"; font-size: 12px; }
   .badge { position: absolute; top: 4px; left: 50%; margin-left: 6px; min-width: 18px; height: 18px; padding: 0 5px; }
-  #live { justify-content: center; padding: 0; text-align: center; font-size: 12px; }
   .user { justify-content: center; padding: 8px 0; }
 }
 /* Handy: Kopfzeile oben, Navigation unten */
 @media (max-width: 640px) {
   .shell { display: block; padding-bottom: 66px; }
   .side { z-index: 5; height: 58px; padding: 0 14px; flex-direction: row; align-items: center; overflow: visible; }
-  .brand span { display: inline; }
+  .brand { grid-template-columns: 34px 1fr; justify-items: start; row-gap: 0; }
+  .brand img { grid-row: span 2; }
+  .brand-name, #live.off::before { display: block; }
   .side nav { position: fixed; inset: auto 0 0; z-index: 5; flex-direction: row; gap: 2px; padding: 4px; background: var(--side); }
   .side nav a { flex: 1 1 0; min-width: 0; min-height: 56px; }
-  .side-foot { margin: 0 0 0 auto; flex-direction: row; align-items: center; gap: 14px; }
+  .side-foot { margin: 0 0 0 auto; }
   .user { width: auto; }
   #account-menu { inset: 62px 12px auto auto; }
   #toast { bottom: 80px; }
