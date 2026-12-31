@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sysconfig
+import time
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,7 @@ NAME = "Hopper"
 DESCRIPTION = "Startet Workflows und Pipelines von Apache Hop nach Zeitplan und meldet Fehler."
 RESTART_SECONDS = (10, 60, 300)  # nach einem Absturz: erster, zweiter, jeder weitere Neustart
 STOP_SECONDS = 30
+START_SECONDS = 60
 ENV_NAME = "HOPPER_SERVICE"  # so erkennt die Selbstprüfung ihren Dienst
 
 log = logging.getLogger("hopper")
@@ -154,6 +156,43 @@ def _configure(service: Any) -> None:
         win32service.SERVICE_CONFIG_FAILURE_ACTIONS,
         {"ResetPeriod": 24 * 3600, "RebootMsg": "", "Command": "", "Actions": actions},
     )
+
+
+def switch(settings: Settings, name: str) -> bool:
+    """Lässt einen vorhandenen Dienst mit diesem Hopper laufen, für Updates. Konto und Passwort bleiben.
+
+    Ergebnis: ob der Dienst jetzt läuft. Er wird nur gestartet, wenn er vorher lief.
+    """
+    from .server import server_running
+
+    _need_admin()
+    found = query(name)
+    if not found:
+        raise UserError(f"Den Dienst '{name}' gibt es nicht.")
+    if not found["command"].casefold().endswith(subprocess.list2cmdline([str(settings.root), name]).casefold()):
+        raise UserError(f"Der Dienst '{name}' gehört zu einem anderen Ordner: {found['command']}")
+    _check_folders(settings, found["account"])
+    manager = win32service.OpenSCManager(None, None, win32service.SC_MANAGER_ALL_ACCESS)
+    try:
+        service = _open(manager, name)
+        try:
+            _stop_and_wait(service)
+            keep = win32service.SERVICE_NO_CHANGE
+            command = command_line(settings, name)
+            win32service.ChangeServiceConfig(service, keep, keep, keep, command, None, 0, None, None, None, None)
+            if not found["running"]:
+                return False
+            win32service.StartService(service, None)
+        finally:
+            win32service.CloseServiceHandle(service)
+    finally:
+        win32service.CloseServiceHandle(manager)
+    end = time.monotonic() + START_SECONDS
+    while not server_running(settings.data):
+        if time.monotonic() > end:
+            raise UserError(f"Der Dienst startet nicht. Der Grund steht in {settings.data / 'logs' / 'hopper.log'}.")
+        time.sleep(0.5)
+    return True
 
 
 def remove(settings: Settings, name: str) -> None:
