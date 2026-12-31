@@ -1,0 +1,16 @@
+Hopper installieren oder aktualisieren
+======================================
+
+Voraussetzung: Windows Server oder Windows 11 mit 64 Bit. Python, git und Internet sind nicht nötig.
+Apache Hop und Java müssen vorhanden sein.
+
+1. Diese ZIP-Datei auf den Server kopieren und vollständig entpacken.
+2. PowerShell als Administrator öffnen und in den entpackten Ordner wechseln.
+3. Ausführen:
+
+   powershell -ExecutionPolicy Bypass -File .\installieren.ps1
+
+   Anderer Ordner als C:\hopper:   ... -File .\installieren.ps1 -Ziel D:\hopper
+
+Das Skript nennt am Ende die nächsten Schritte. Für ein Update dieselben drei Schritte mit dem neuen Paket.
+Einstellungen, Jobs und Läufe bleiben erhalten.

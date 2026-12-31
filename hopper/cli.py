@@ -302,6 +302,11 @@ class Cli:
         print(f"Dienst {self.args.name} ist eingerichtet. Starten: Start-Service {self.args.name}")
         return 0
 
+    def service_switch(self) -> int:
+        running = service.switch(self.settings, self.args.name)
+        print(f"Dienst {self.args.name} nutzt jetzt diese Version und {'läuft' if running else 'ist gestoppt'}.")
+        return 0
+
     def service_remove(self) -> int:
         service.remove(self.settings, self.args.name)
         print(f"Dienst {self.args.name} ist entfernt. Jobs, Einstellungen und Läufe sind noch da.")
@@ -392,6 +397,9 @@ def _parser() -> argparse.ArgumentParser:
         "--konto", default="", help="DOMÄNE\\Name, ein gMSA endet auf $ (Standard: eigenes Konto des Dienstes)"
     )
     p.set_defaults(call=Cli.service_install)
+    actions.add_parser("umstellen", help="vorhandenen Dienst mit dieser Hopper-Version betreiben").set_defaults(
+        call=Cli.service_switch
+    )
     actions.add_parser("entfernen", help="Dienst stoppen und löschen").set_defaults(call=Cli.service_remove)
     actions.add_parser("status", help="Zustand, Starttyp und Konto").set_defaults(call=Cli.service_status)
     for p in actions.choices.values():

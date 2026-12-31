@@ -75,7 +75,7 @@ In einem zweiten Fenster (`HOP_HOME` und `HOPPER_ROOT` dort auch setzen):
 | `hopper log <Lauf oder Job> [--folgen]` | Log ansehen |
 | `hopper stopp <Lauf oder Job>` | Lauf abbrechen |
 | `hopper umzug <alter Ordner> [Job …]` | Jobs vom alten Tool übernehmen, siehe unten |
-| `hopper dienst einrichten\|status\|entfernen` | Windows-Dienst, siehe unten |
+| `hopper dienst einrichten\|status\|umstellen\|entfernen` | Windows-Dienst, siehe unten |
 | `hopper https antrag\|zertifikat\|selbst\|status\|aus` | HTTPS, siehe unten |
 | `hopper benutzer <Name> --rolle leser\|bediener\|admin` | Benutzer anlegen oder Passwort neu setzen |
 
@@ -114,11 +114,38 @@ sequenceDiagram
     H->>L: erfasst laufende Läufe wieder
 ```
 
-Voraussetzung: Python 3.14 ist **für alle Benutzer** installiert, und Hopper liegt außerhalb eines Benutzerprofils, zum Beispiel in `C:\hopper`. In einer PowerShell als Administrator:
+### Installieren, ohne git, Python und Internet
+
+Unter [Releases](https://github.com/Garagix/Hopper/releases) liegt nach jeder Änderung ein fertiges Paket `hopper-<Version>.zip`. Es enthält Python und alle Bibliotheken, wie ein Umzugskarton, in dem auch das Werkzeug liegt. Nur Apache Hop und Java müssen auf dem Server schon vorhanden sein.
+
+```mermaid
+flowchart LR
+    G[GitHub baut und<br/>testet das Paket] --> R[Release<br/>hopper-….zip]
+    R -->|am eigenen Rechner<br/>herunterladen| K[auf den Server<br/>kopieren, entpacken]
+    K --> I[installieren.ps1]
+    I -->|erstes Mal| D[Dienst<br/>einrichten]
+    I -->|Update| U[Dienst wechselt<br/>zur neuen Version]
+```
+
+Im entpackten Ordner, in einer PowerShell als Administrator:
 
 ```powershell
-$env:HOPPER_ROOT = 'C:\hopper\betrieb'
-C:\hopper\.venv\Scripts\hopper dienst einrichten --konto 'DOMÄNE\svc-hopper'
+powershell -ExecutionPolicy Bypass -File .\installieren.ps1
+```
+
+Hopper liegt danach in `C:\hopper` (anderer Ordner: `-Ziel D:\hopper`). Alle Befehle in diesem Text laufen dort über `C:\hopper\programm\hopper`, und `HOPPER_ROOT` muss nicht gesetzt sein.
+
+- **Update:** neues Paket entpacken und dasselbe Skript starten. Es stellt den Dienst um. Laufende Workflows laufen mit der alten Version zu Ende. Einstellungen, Jobs und Läufe bleiben.
+- **Zurück:** `installieren.ps1 -Version <Ordnername aus C:\hopper\programm>`
+- **Aufräumen:** Jede Version braucht rund 200 MB. Alte Ordner in `C:\hopper\programm` darfst du löschen.
+- **Python:** Das Paket bringt sein eigenes mit. Sicherheitsupdates für Python kommen deshalb mit einem neuen Paket, nicht über die Softwareverteilung.
+
+### Dienst einrichten
+
+In einer PowerShell als Administrator:
+
+```powershell
+C:\hopper\programm\hopper dienst einrichten --konto 'DOMÄNE\svc-hopper'
 Start-Service Hopper
 ```
 
@@ -129,7 +156,7 @@ Start-Service Hopper
 - **Prüfung:** Administration, Betrieb zeigt, was dem Dienstkonto fehlt.
 - **Absturz:** Windows startet den Dienst nach 10 Sekunden neu, danach nach 1 und 5 Minuten.
 - **Log des Dienstes:** `data/logs/hopper.log`
-- **Aktualisieren:** `Stop-Service Hopper`, `git pull`, `pip install .`, `Start-Service Hopper`. Warte vorher, bis kein Lauf mehr aktiv ist: Ein Lauf nutzt die Dateien, die sich dabei ändern.
+- **Ohne Paket:** Hopper läuft auch aus einer eigenen Python-Umgebung als Dienst. Python 3.14 muss dann **für alle Benutzer** installiert sein und Hopper außerhalb eines Benutzerprofils liegen. Vor einem Update mit `pip install .` den Dienst stoppen und warten, bis kein Lauf mehr aktiv ist.
 
 ### HTTPS
 
@@ -187,7 +214,7 @@ flowchart LR
 ```
 
 ```powershell
-# HOPPER_ROOT wie beim Dienst setzen. Im Beispiel liegt das alte Tool in C:\hop-orchestrator
+# Mit dem Installationspaket steht hopper für C:\hopper\programm\hopper. Das alte Tool liegt im Beispiel in C:\hop-orchestrator
 
 # 1 Einstellungen, Benutzer, Passwörter und Verbindungen kopieren
 hopper umzug C:\hop-orchestrator --einstellungen --port 8081
@@ -291,6 +318,7 @@ Neu gegenüber dem alten Tool:
 uv sync
 uv run pytest -n auto
 uv run ruff check
+uv run paket/bauen.py   # Installationspaket in dist/
 ```
 
 Die Tests brauchen weder Hop noch Java, eine Attrappe ersetzt `hop-run`. Die Tests für PostgreSQL und MySQL laufen nur mit einer Datenbank, siehe `tests/test_step.py`. SQL Server und Oracle sind nicht automatisch getestet. `tests/data/startzeiten.json` enthält Startzeiten, die das alte Tool berechnet hat.

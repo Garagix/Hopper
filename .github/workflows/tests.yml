@@ -55,3 +55,42 @@ jobs:
       - run: pip install uv
       - run: uv sync --locked
       - run: uv run pytest tests/test_step.py -rs
+
+  paket: # Installationspaket für Server ohne git, Python und Internet
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install uv
+      - run: uv sync --locked
+      - run: uv run paket/bauen.py
+      - run: |
+          $env:HOPPER_TEST_PACKAGE = (Get-Item dist/hopper-*.zip).FullName
+          uv run pytest tests/test_package.py -rs
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/hopper-*.zip
+          archive: false
+
+  veroeffentlichen: # nach jedem Merge ein Release mit dem getesteten Paket
+    if: github.event_name == 'push'
+    needs: [test, datenbanken, paket]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          file=$(ls dist/hopper-*.zip)
+          version=$(basename "$file" .zip)
+          gh release create "$version" "$file" --target "$GITHUB_SHA" --title "Hopper ${version#hopper-}" --generate-notes
